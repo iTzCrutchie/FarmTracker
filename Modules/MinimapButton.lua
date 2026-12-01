@@ -1,6 +1,7 @@
 local addonName, ns = ...
 
 local mod = ns:RegisterModule("MinimapButton", {})
+ns.MinimapButton = mod
 local button = nil
 
 local function GetAddonIconPath()
@@ -29,7 +30,7 @@ end
 
 function mod:Refresh()
     if not button then return end
-    if ns.db.timerMinimap then
+    if ns.db.farmTimer and ns.db.timerMinimap then
         button:Show()
         UpdatePosition(ns.db.timerMinimapAngle)
     else
@@ -38,7 +39,7 @@ function mod:Refresh()
 end
 
 function mod:OnInit()
-    local btn = CreateFrame("Button", "FarmTrackerMinimapButton", Minimap)
+    if not ns.db.farmTimer then return end
     btn:SetSize(31, 31)
     btn:SetFrameStrata("MEDIUM")
     btn:SetFrameLevel(8)

@@ -5,6 +5,12 @@
 ```markdown
 ## [0.0.8] - 
 
+### Added
+* Added compatibility for EllesmereUI if installed
+* Adds its own configuration page in the EllesmereUI settings
+* All options compatible either standalone or with EllesmereUI
+* If standalone will present its own configuration menu to configure the settings and addon
+
 ### Fixed
 * Added the blockist feature to remove individual items back into the options menu
 

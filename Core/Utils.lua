@@ -3,6 +3,9 @@ local _, ns = ...
 local Utils = {}
 ns.Utils = Utils
 
+local copyPopup = nil
+local reloadPopup = nil
+
 function Utils.GetCharacterKey()
     return UnitName("player") or "Unknown"
 end
@@ -137,13 +140,62 @@ function Utils.ParseLootedCoin(msg)
     return (gold * 10000) + (silver * 100) + copper
 end
 
-function Utils.GetSelectedFontPath()
-    local selected = (ns.db and ns.db.timerFont) or "Friz Quadrata"
-    if ns.GetAvailableFonts then
-        for _, fInfo in ipairs(ns.GetAvailableFonts()) do
-            if fInfo.name == selected then
-                return fInfo.path
+function Utils.GetAvailableFonts()
+    local fonts = {}
+    local seen  = {}
+
+    local function AddFont(name, path)
+        if name and path and not seen[name] then
+            seen[name] = true
+            table.insert(fonts, { name = name, path = path })
+        end
+    end
+
+    AddFont("Friz Quadrata TT", "Fonts\\FRIZQT__.TTF")
+    AddFont("Arial Narrow",     "Fonts\\ARIALN.TTF")
+    AddFont("Morpheus",         "Fonts\\MORPHEUS.TTF")
+    AddFont("Skurri",           "Fonts\\skurri.ttf")
+
+    local lsm = _G.LibStub and _G.LibStub("LibSharedMedia-3.0", true)
+    if lsm and lsm.List and lsm.Fetch then
+        for _, name in ipairs(lsm:List("font")) do
+            local path = lsm:Fetch("font", name, true)
+            if path then
+                AddFont(name, path)
             end
+        end
+    end
+
+    table.sort(fonts, function(a, b)
+        return a.name:lower() < b.name:lower()
+    end)
+
+    return fonts
+end
+
+function Utils.GetSelectedFontPath()
+    if ns.db and ns.db.useEUIGlobalFont ~= false then
+        if ns.EllesmereIntegration and ns.EllesmereIntegration.GetSkin then
+            local S = ns.EllesmereIntegration:GetSkin()
+            if S and type(S.GetFont) == "function" then
+                local fontPath = S.GetFont()
+                if fontPath and fontPath ~= "" then
+                    return fontPath
+                end
+            end
+        end
+        if _G.EllesmereUI and type(_G.EllesmereUI.GetFontPath) == "function" then
+            local ok, fontPath = pcall(_G.EllesmereUI.GetFontPath)
+            if ok and fontPath and fontPath ~= "" then
+                return fontPath
+            end
+        end
+    end
+
+    local selected = (ns.db and ns.db.timerFont) or "Friz Quadrata TT"
+    for _, fInfo in ipairs(Utils.GetAvailableFonts()) do
+        if fInfo.name == selected then
+            return fInfo.path
         end
     end
     return STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
@@ -160,12 +212,11 @@ function Utils.GetAvailableBarTextures()
         end
     end
 
-    AddTex("Blizzard",           "Interface\\TargetingFrame\\UI-StatusBar")
-    AddTex("Blizzard Raid",      "Interface\\RaidFrame\\Raid-Bar-Hp-Fill")
-    AddTex("Blizzard Skill",     "Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar")
-    AddTex("Flat (Solid)",       "Interface\\Buttons\\WHITE8x8")
+    AddTex("Blizzard",       "Interface\\TargetingFrame\\UI-StatusBar")
+    AddTex("Blizzard Raid",  "Interface\\RaidFrame\\Raid-Bar-Hp-Fill")
+    AddTex("Blizzard Skill", "Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar")
+    AddTex("Flat (Solid)",   "Interface\\Buttons\\WHITE8x8")
 
-    -- Pull from LibSharedMedia-3.0 (includes SharedMedia, Atrocity, etc.)
     local lsm = _G.LibStub and _G.LibStub("LibSharedMedia-3.0", true)
     if lsm and lsm.List and lsm.Fetch then
         for _, name in ipairs(lsm:List("statusbar")) do
@@ -176,7 +227,6 @@ function Utils.GetAvailableBarTextures()
         end
     end
 
-    -- Pull directly from EllesmereUI if loaded
     if _G.EllesmereUI and type(_G.EllesmereUI.BAR_TEXTURE_FILES) == "table" then
         local names = _G.EllesmereUI.BAR_TEXTURE_NAMES or {}
         for key, path in pairs(_G.EllesmereUI.BAR_TEXTURE_FILES) do
@@ -202,9 +252,67 @@ function Utils.GetSelectedBarTexturePath()
     return "Interface\\TargetingFrame\\UI-StatusBar"
 end
 
-function Utils.ApplyBackdropTheme(frame, isTab, useCustomAlpha)
+-- =============================================================================
+-- EllesmereUI Conditional Skinning Helpers (No-op if EUI not installed/disabled)
+-- =============================================================================
+function Utils.SkinShell(frame, opts)
+    if ns.EllesmereIntegration and ns.EllesmereIntegration.RegisterSkinTarget then
+        ns.EllesmereIntegration:RegisterSkinTarget(frame, "Shell", opts)
+    end
+end
+
+function Utils.SkinPanel(frame, opts)
+    if ns.EllesmereIntegration and ns.EllesmereIntegration.RegisterSkinTarget then
+        ns.EllesmereIntegration:RegisterSkinTarget(frame, "Panel", opts)
+    end
+end
+
+function Utils.SkinButton(button, keepKeys)
+    if ns.EllesmereIntegration and ns.EllesmereIntegration.RegisterSkinTarget then
+        ns.EllesmereIntegration:RegisterSkinTarget(button, "Button", keepKeys)
+    end
+end
+
+function Utils.SkinCloseButton(button)
+    if ns.EllesmereIntegration and ns.EllesmereIntegration.RegisterSkinTarget then
+        ns.EllesmereIntegration:RegisterSkinTarget(button, "CloseButton")
+    end
+end
+
+function Utils.SkinCheckbox(checkbox, opts)
+    if ns.EllesmereIntegration and ns.EllesmereIntegration.RegisterSkinTarget then
+        ns.EllesmereIntegration:RegisterSkinTarget(checkbox, "Checkbox", opts)
+    end
+end
+
+function Utils.SkinEditBox(editBox, opts)
+    if ns.EllesmereIntegration and ns.EllesmereIntegration.RegisterSkinTarget then
+        ns.EllesmereIntegration:RegisterSkinTarget(editBox, "EditBox", opts)
+    end
+end
+
+function Utils.SkinScrollBar(scrollBar)
+    if ns.EllesmereIntegration and ns.EllesmereIntegration.RegisterSkinTarget then
+        ns.EllesmereIntegration:RegisterSkinTarget(scrollBar, "ScrollBar")
+    end
+end
+
+function Utils.ApplyBackdropTheme(frame, isTab, useCustomAlpha, shellOpts)
     if not frame or not frame.SetBackdrop then return end
+
+    -- 1. Sync automatically with EllesmereUI's global theme when EUI skinning is active
+    if ns.EllesmereIntegration and ns.EllesmereIntegration:IsSkinActive() then
+        if isTab then
+            Utils.SkinPanel(frame, shellOpts)
+        else
+            Utils.SkinShell(frame, shellOpts)
+        end
+        return
+    end
+
+    -- 2. Standalone fallback (EUI not installed or third-party skinning turned off)
     local alpha = (useCustomAlpha and ns.db and tonumber(ns.db.timerBgAlpha)) or nil
+
     if ns.db and ns.db.timerTheme == "classic" then
         frame:SetBackdrop({
             bgFile   = "Interface\\DialogFrame\\UI-DialogBox-Background",
@@ -224,24 +332,32 @@ function Utils.ApplyBackdropTheme(frame, isTab, useCustomAlpha)
             edgeSize = 1,
         })
         frame:SetBackdropColor(0.06, 0.06, 0.08, alpha or 0.92)
-        frame:SetBackdropBorderColor(0.2, 0.2, 0.25, 1)
+        frame:SetBackdropBorderColor(0.22, 0.22, 0.28, 1)
     end
 end
 
+-- =============================================================================
+-- Alert Sounds
+-- =============================================================================
 Utils.AlertSounds = {
     { key = "COIN",      label = "Loot Coins",     id = (SOUNDKIT and SOUNDKIT.LOOT_WINDOW_COIN_SOUND) or 120 },
     { key = "PING",      label = "Map Ping",       id = (SOUNDKIT and SOUNDKIT.MAP_PING) or 3175 },
     { key = "WHISPER",   label = "Whisper Chime",  id = (SOUNDKIT and SOUNDKIT.TELL_MESSAGE) or 3081 },
     { key = "READY",     label = "Ready Check",    id = (SOUNDKIT and SOUNDKIT.READY_CHECK) or 8960 },
-    { key = "QUEST",     label = "Quest Complete", id = (SOUNDKIT and SOUNDKIT.IG_QUEST_LIST_COMPLETE) or 878 },
-    { key = "RAID_WARN", label = "Raid Warning",   id = (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959 },
+    { key = "RAID_WARNING", label = "Raid Warning",   id = (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959 },
+    { key = "LEVEL_UP",     label = "Level Up",       id = (SOUNDKIT and SOUNDKIT.LEVELUP) or 888 },
+    { key = "QUEST_DONE",   label = "Quest Complete", id = (SOUNDKIT and SOUNDKIT.IG_QUEST_LIST_COMPLETE) or 878 },
+    { key = "BELL",         label = "Auction Bell",   id = (SOUNDKIT and SOUNDKIT.AUCTION_WINDOW_OPEN) or 5274 },
+    { key = "NONE",         label = "Silent",         id = nil },
 }
 
 function Utils.PlayDropAlertSound()
     if ns.db and ns.db.dropAlertMuted then return end
 
-    local soundKey = (ns.db and ns.db.dropAlertSound) or "COIN"
-    local soundID  = 120
+    local soundKey = (ns.db and ns.db.dropAlertSound) or "RAID_WARNING"
+    if soundKey == "NONE" then return end
+
+    local soundID = (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959
     for _, s in ipairs(Utils.AlertSounds) do
         if s.key == soundKey then
             soundID = s.id
@@ -254,65 +370,148 @@ function Utils.PlayDropAlertSound()
     end
 end
 
-local copyFrame = nil
-
+-- =============================================================================
+-- Copy Popup (Ctrl+C)
+-- =============================================================================
 function Utils.ShowCopyPopup(text, titleText)
-    if not copyFrame then
-        local cf = CreateFrame("Frame", "FarmTrackerCopyFrame", UIParent, "BackdropTemplate")
-        tinsert(UISpecialFrames, "FarmTrackerCopyFrame")
-        cf:SetSize(440, 128)
-        cf:SetPoint("CENTER")
-        cf:SetFrameStrata("FULLSCREEN_DIALOG")
-        cf:SetMovable(true)
-        cf:EnableMouse(true)
-        cf:RegisterForDrag("LeftButton")
-        cf:SetClampedToScreen(true)
-        cf:SetScript("OnDragStart", cf.StartMoving)
-        cf:SetScript("OnDragStop", cf.StopMovingOrSizing)
+    if not copyPopup then
+        local f = CreateFrame("Frame", "FarmTrackerCopyPopup", UIParent, "BackdropTemplate")
+        tinsert(UISpecialFrames, "FarmTrackerCopyPopup")
+        f:SetSize(440, 112)
+        f:SetPoint("CENTER")
+        f:SetFrameStrata("FULLSCREEN_DIALOG")
+        f:SetMovable(true)
+        f:EnableMouse(true)
+        f:RegisterForDrag("LeftButton")
+        f:SetClampedToScreen(true)
+        f:SetScript("OnDragStart", f.StartMoving)
+        f:SetScript("OnDragStop", f.StopMovingOrSizing)
 
-        local title = cf:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         title:SetPoint("TOPLEFT", 12, -10)
-        cf.title = title
+        f.title = title
 
-        local hint = cf:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        hint:SetPoint("TOPRIGHT", -12, -11)
-        hint:SetText("|cffaaaaaaPress Ctrl+C to copy|r")
+        local closeBtn = CreateFrame("Button", nil, f)
+        closeBtn:SetSize(18, 18)
+        closeBtn:SetPoint("TOPRIGHT", -6, -6)
+        closeBtn:SetNormalFontObject("GameFontNormal")
+        closeBtn:SetText("|cffff5555X|r")
+        closeBtn:SetScript("OnClick", function() f:Hide() end)
+        Utils.SkinCloseButton(closeBtn)
 
-        local ebBg = CreateFrame("Frame", nil, cf, "BackdropTemplate")
-        ebBg:SetPoint("TOPLEFT", 12, -30)
-        ebBg:SetPoint("BOTTOMRIGHT", -12, 38)
-        ebBg:SetBackdrop({
+        local eb = CreateFrame("EditBox", "FarmTrackerCopyEditBox", f, "InputBoxTemplate")
+        eb:SetSize(404, 24)
+        eb:SetPoint("TOP", 0, -38)
+        eb:SetAutoFocus(true)
+        eb:SetScript("OnEscapePressed", function() f:Hide() end)
+        Utils.SkinEditBox(eb, { padInput = true })
+        f.editBox = eb
+
+        local hint = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        hint:SetPoint("BOTTOM", 0, 14)
+        hint:SetText("|cffaaaaaaPress Ctrl+C to copy, then Esc to close.|r")
+
+        copyPopup = f
+    end
+
+    Utils.ApplyBackdropTheme(copyPopup, false, false)
+    copyPopup.title:SetText(titleText or "|cff00ccffCopy Text|r")
+    copyPopup:Show()
+    copyPopup.editBox:SetText(tostring(text or ""))
+    copyPopup.editBox:SetFocus()
+    copyPopup.editBox:HighlightText()
+end
+
+function Utils.ShowReloadPopup(message)
+    if not reloadPopup then
+        local f = CreateFrame("Frame", "FarmTrackerReloadPopup", UIParent, "BackdropTemplate")
+        tinsert(UISpecialFrames, "FarmTrackerReloadPopup")
+        f:SetSize(370, 148)
+        f:SetPoint("CENTER")
+        f:SetFrameStrata("FULLSCREEN_DIALOG")
+        f:SetMovable(true)
+        f:EnableMouse(true)
+        f:RegisterForDrag("LeftButton")
+        f:SetClampedToScreen(true)
+        f:SetScript("OnDragStart", f.StartMoving)
+        f:SetScript("OnDragStop", f.StopMovingOrSizing)
+        f:SetBackdrop({
             bgFile   = "Interface\\Buttons\\WHITE8x8",
             edgeFile = "Interface\\Buttons\\WHITE8x8",
             tile     = false,
             edgeSize = 1,
         })
-        ebBg:SetBackdropColor(0, 0, 0, 0.5)
-        ebBg:SetBackdropBorderColor(0.3, 0.3, 0.35, 1)
+        f:SetBackdropColor(0.08, 0.08, 0.10, 0.98)
+        f:SetBackdropBorderColor(0.26, 0.26, 0.30, 1)
 
-        local eb = CreateFrame("EditBox", nil, ebBg)
-        eb:SetPoint("TOPLEFT", 6, -6)
-        eb:SetPoint("BOTTOMRIGHT", -6, 6)
-        eb:SetMultiLine(true)
-        eb:SetFontObject("GameFontHighlightSmall")
-        eb:SetAutoFocus(false)
-        eb:SetScript("OnEscapePressed", function() cf:Hide() end)
-        cf.editBox = eb
+        local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        title:SetPoint("TOP", 0, -18)
+        title:SetText("Reload Required")
+        title:SetTextColor(1, 1, 1)
+        f.title = title
 
-        local closeBtn = CreateFrame("Button", nil, cf, "UIPanelButtonTemplate")
-        closeBtn:SetSize(90, 22)
-        closeBtn:SetPoint("BOTTOM", 0, 10)
-        closeBtn:SetText("Close")
-        closeBtn:SetScript("OnClick", function() cf:Hide() end)
+        local body = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        body:SetPoint("TOP", title, "BOTTOM", 0, -12)
+        body:SetWidth(330)
+        body:SetJustifyH("CENTER")
+        body:SetTextColor(0.75, 0.75, 0.78)
+        f.body = body
 
-        cf:Hide()
-        copyFrame = cf
+        local function MakeModalButton(label, xOffset, onClick)
+            local btn = CreateFrame("Button", nil, f, "BackdropTemplate")
+            btn:SetSize(134, 30)
+            btn:SetPoint("BOTTOM", xOffset, 18)
+            btn:SetBackdrop({
+                bgFile   = "Interface\\Buttons\\WHITE8x8",
+                edgeFile = "Interface\\Buttons\\WHITE8x8",
+                tile     = false,
+                edgeSize = 1,
+            })
+            btn:SetBackdropColor(0.11, 0.11, 0.14, 1)
+            btn:SetBackdropBorderColor(0.35, 0.35, 0.40, 1)
+
+            local txt = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            txt:SetPoint("CENTER", 0, 0)
+            txt:SetText(label)
+            btn.txt = txt
+
+            btn:SetScript("OnEnter", function(self) self:SetBackdropColor(0.16, 0.16, 0.20, 1) end)
+            btn:SetScript("OnLeave", function(self) self:SetBackdropColor(0.11, 0.11, 0.14, 1) end)
+            btn:SetScript("OnClick", onClick)
+            return btn
+        end
+
+        f.laterBtn = MakeModalButton("Later", -76, function()
+            f:Hide()
+        end)
+
+        f.reloadBtn = MakeModalButton("Reload Now", 76, function()
+            ReloadUI()
+        end)
+
+        reloadPopup = f
     end
 
-    Utils.ApplyBackdropTheme(copyFrame, false, false)
-    copyFrame.title:SetText(titleText or "|cff00ccffCopy Summary|r")
-    copyFrame.editBox:SetText(text or "")
-    copyFrame:Show()
-    copyFrame.editBox:SetFocus()
-    copyFrame.editBox:HighlightText()
+    -- Sync font & accent color with EllesmereUI if active, else cyan accent
+    local fontPath = Utils.GetSelectedFontPath()
+    local ar, ag, ab = 0.0, 0.80, 1.0
+    if ns.EllesmereIntegration and ns.EllesmereIntegration.GetSkin then
+        local S = ns.EllesmereIntegration:GetSkin()
+        if S and type(S.GetAccentColor) == "function" then
+            local r, g, b = S.GetAccentColor()
+            if r and g and b then ar, ag, ab = r, g, b end
+        end
+    end
+
+    reloadPopup.title:SetFont(fontPath, 15, "")
+    reloadPopup.body:SetFont(fontPath, 12, "")
+    reloadPopup.laterBtn.txt:SetFont(fontPath, 12, "")
+    reloadPopup.reloadBtn.txt:SetFont(fontPath, 12, "")
+
+    reloadPopup.laterBtn.txt:SetTextColor(0.92, 0.92, 0.92)
+    reloadPopup.reloadBtn:SetBackdropBorderColor(ar, ag, ab, 1)
+    reloadPopup.reloadBtn.txt:SetTextColor(ar, ag, ab)
+
+    reloadPopup.body:SetText(message or "This change requires a UI reload to apply.")
+    reloadPopup:Show()
 end

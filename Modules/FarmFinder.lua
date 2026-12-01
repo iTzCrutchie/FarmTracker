@@ -833,6 +833,12 @@ function mod:RefreshTheme()
 end
 
 function mod:ToggleUI()
+
+    if not (ns.db and ns.db.farmTimer) then
+        ns:Print(ns.Colors.red .. "Farm Tracker is disabled. Enable it in /ft config." .. ns.Colors.reset)
+        return
+    end
+    
     local f = CreateFinderUI()
     if f:IsShown() then
         f:Hide()

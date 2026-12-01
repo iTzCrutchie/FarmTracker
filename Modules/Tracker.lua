@@ -157,13 +157,13 @@ end
 
 local function ApplyTheme()
     local Utils = ns.Utils
-    Utils.ApplyBackdropTheme(uiFrame, false, true)
+    Utils.ApplyBackdropTheme(uiFrame, false, true, { bottomBar = 36 })
     Utils.ApplyBackdropTheme(uiFrame and uiFrame.lootToggleBtn, true, true)
-    Utils.ApplyBackdropTheme(postMenu, false, false)
-    if ns.LootWindow then ns.LootWindow:ApplyTheme() end
+    Utils.ApplyBackdropTheme(postMenu, true, false)
     if uiFrame and uiFrame.goalBar then
         uiFrame.goalBar:SetStatusBarTexture(Utils.GetSelectedBarTexturePath())
     end
+    if ns.LootWindow then ns.LootWindow:ApplyTheme() end
 end
 
 local function ApplyLockState()
@@ -217,7 +217,6 @@ local function ApplyFontSize()
 
     if ns.LootWindow then ns.LootWindow:ApplyFont(fontPath) end
 
-    -- Auto-expand window width if the chosen font size is larger than base
     local requiredWidth = math.max(BASE_WIDTH, math.floor(BASE_WIDTH * (fontSize / BASE_FONT_SIZE) + 0.5))
     uiFrame:SetWidth(requiredWidth)
     if uiFrame.div1 then uiFrame.div1:SetWidth(requiredWidth - 20) end
@@ -225,7 +224,6 @@ local function ApplyFontSize()
     if uiFrame.div3 then uiFrame.div3:SetWidth(requiredWidth - 20) end
     if uiFrame.goalBar then uiFrame.goalBar:SetWidth(requiredWidth - 24) end
 
-    -- Apply independent Window Scale (%)
     local newScale = scalePct / 100
     local oldScale = uiFrame:GetScale() or 1
     if math.abs(newScale - oldScale) > 0.001 then
@@ -252,6 +250,7 @@ local function ApplyLayoutMode()
     local compact     = (ns.db.compactMode == true)
     local dungeonMode = IsDungeonMode()
     local maxLvl      = ns.Utils.IsMaxLevel()
+    local fontSize    = tonumber(ns.db.timerFontSize) or BASE_FONT_SIZE
 
     uiFrame.dungeonCheck:SetChecked(dungeonMode)
     if uiFrame.compactBtn then
@@ -300,7 +299,6 @@ local function ApplyLayoutMode()
     uiFrame.resetBtn:Show()
     uiFrame.postBtn:Show()
 
-    local fontSize = tonumber(ns.db.timerFontSize) or BASE_FONT_SIZE
     local rowStep = math.max(16, fontSize + 5)
     local y = 0
 
@@ -466,13 +464,13 @@ local function UpdateDisplay()
 
         if ns.db.goalBarColorMode == "completion" then
             if pct < 25 then
-                uiFrame.goalBar:SetStatusBarColor(0.90, 0.20, 0.20, 0.95) -- Red
+                uiFrame.goalBar:SetStatusBarColor(0.90, 0.20, 0.20, 0.95)
             elseif pct < 50 then
-                uiFrame.goalBar:SetStatusBarColor(0.95, 0.55, 0.15, 0.95) -- Orange
+                uiFrame.goalBar:SetStatusBarColor(0.95, 0.55, 0.15, 0.95)
             elseif pct < 75 then
-                uiFrame.goalBar:SetStatusBarColor(0.95, 0.85, 0.15, 0.95) -- Yellow
+                uiFrame.goalBar:SetStatusBarColor(0.95, 0.85, 0.15, 0.95)
             else
-                uiFrame.goalBar:SetStatusBarColor(0.15, 0.85, 0.25, 0.95) -- Green
+                uiFrame.goalBar:SetStatusBarColor(0.15, 0.85, 0.25, 0.95)
             end
         else
             local c = ns.db.goalBarColor or { r = 0.0, g = 0.72, b = 0.95 }
@@ -665,7 +663,7 @@ local function TogglePostMenu(anchorBtn)
         m:SetSize(134, 145)
         m:SetFrameStrata("DIALOG")
         m:SetClampedToScreen(true)
-        ns.Utils.ApplyBackdropTheme(m, false, false)
+        ns.Utils.ApplyBackdropTheme(m, true, false)
 
         local header = m:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         header:SetPoint("TOP", 0, -7)
@@ -680,6 +678,7 @@ local function TogglePostMenu(anchorBtn)
                 m:Hide()
                 if onClick then onClick() end
             end)
+            ns.Utils.SkinButton(b)
             return b
         end
 
@@ -698,7 +697,7 @@ local function TogglePostMenu(anchorBtn)
     if postMenu:IsShown() then
         postMenu:Hide()
     else
-        ns.Utils.ApplyBackdropTheme(postMenu, false, false)
+        ns.Utils.ApplyBackdropTheme(postMenu, true, false)
         postMenu:ClearAllPoints()
         postMenu:SetPoint("TOP", anchorBtn, "BOTTOM", 0, -4)
         postMenu:Show()
@@ -708,6 +707,7 @@ end
 local function CreateTimerUI()
     if uiFrame then return uiFrame end
 
+    local Utils = ns.Utils
     local f = CreateFrame("Frame", "FarmTrackerFrame", UIParent, "BackdropTemplate")
     f:SetSize(BASE_WIDTH, 340)
     f:SetFrameStrata("MEDIUM")
@@ -753,6 +753,7 @@ local function CreateTimerUI()
         if ns.LootWindow then ns.LootWindow:HideMenus() end
         f:Hide()
     end)
+    Utils.SkinCloseButton(closeBtn)
 
     local optBtn = CreateFrame("Button", nil, f)
     optBtn:SetSize(16, 16)
@@ -849,6 +850,7 @@ local function CreateTimerUI()
         ApplyLayoutMode()
         UpdateDisplay()
     end)
+    Utils.SkinCheckbox(dungeonCheck)
 
     local dungeonCheckLbl = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     dungeonCheckLbl:SetPoint("LEFT", dungeonCheck, "RIGHT", -1, 0)
@@ -920,6 +922,7 @@ local function CreateTimerUI()
         StartNextRun()
         UpdateDisplay()
     end)
+    Utils.SkinButton(lapBtn)
     f.lapBtn = lapBtn
 
     local div2 = f:CreateTexture(nil, "ARTWORK")
@@ -976,14 +979,15 @@ local function CreateTimerUI()
         UpdateDisplay()
         if ns.LootWindow then ns.LootWindow:UpdateList() end
     end)
+    Utils.SkinButton(valModeBtn)
     f.valModeBtn = valModeBtn
 
     local goalBar = CreateFrame("StatusBar", nil, f)
     goalBar:SetSize(252, 16)
-    goalBar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    goalBar:SetStatusBarTexture(Utils.GetSelectedBarTexturePath())
     goalBar:SetMinMaxValues(0, 100)
     goalBar:SetValue(0)
-    goalBar:SetStatusBarColor(0.0, 0.72, 0.95, 0.9)
+    goalBar:SetStatusBarColor(0.0, 0.72, 0.95, 0.95)
 
     local goalBg = goalBar:CreateTexture(nil, "BACKGROUND")
     goalBg:SetAllPoints()
@@ -1001,6 +1005,7 @@ local function CreateTimerUI()
         btn:SetPoint("BOTTOMLEFT", xOffset, 10)
         btn:SetText(text)
         btn:SetScript("OnClick", onClick)
+        Utils.SkinButton(btn)
         return btn
     end
 
@@ -1035,7 +1040,7 @@ local function CreateTimerUI()
 
     resizeBtn:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText("Drag to resize window & font", 1, 1, 1)
+        GameTooltip:SetText("Drag to scale window", 1, 1, 1)
         GameTooltip:Show()
     end)
     resizeBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1097,10 +1102,34 @@ function mod:OnLootBlacklistChanged()
     RecalculateLootTotals()
     UpdateDisplay()
     if ns.LootWindow then ns.LootWindow:UpdateList() end
+    local optMod = ns.Modules["Options"]
+    if optMod and optMod.SyncBlacklistCount then optMod:SyncBlacklistCount() end
+    if ns.EllesmereIntegration and ns.EllesmereIntegration.InvalidateConfigCache then
+        ns.EllesmereIntegration:InvalidateConfigCache()
+    end
+end
+
+local function CheckEnabled()
+    if not (ns.db and ns.db.farmTimer) then
+        ns:Print(ns.Colors.red .. "Farm Tracker is disabled. Enable it in /ft config." .. ns.Colors.reset)
+        return false
+    end
+    return true
 end
 
 function mod:RefreshSettings()
     if not uiFrame then return end
+    if not ns.db.farmTimer then
+        state.isRunning = false
+        state.isShown   = false
+        if postMenu then postMenu:Hide() end
+        if ns.LootWindow then
+            ns.LootWindow:HideMenus()
+            ns.LootWindow:UpdateVisibility(uiFrame)
+        end
+        uiFrame:Hide()
+        return
+    end
     RecalculateLootTotals()
     ApplyTheme()
     ApplyLayoutMode()
@@ -1111,6 +1140,7 @@ function mod:RefreshSettings()
 end
 
 function mod:ToggleUI()
+    if not CheckEnabled() then return end
     local f = CreateTimerUI()
     if f:IsShown() then
         state.isShown = false
@@ -1130,6 +1160,7 @@ function mod:ToggleUI()
 end
 
 function mod:ToggleStartPause()
+    if not CheckEnabled() then return end
     autoPausedReason = nil
     state.isRunning  = not state.isRunning
     if state.isRunning then state.lastSaveTime = GetTime() end
@@ -1137,6 +1168,7 @@ function mod:ToggleStartPause()
 end
 
 function mod:TriggerNewRun()
+    if not CheckEnabled() then return end
     if IsDungeonMode() then
         StartNextRun()
         UpdateDisplay()
@@ -1144,6 +1176,7 @@ function mod:TriggerNewRun()
 end
 
 function mod:ToggleCompact()
+    if not CheckEnabled() then return end
     local f = CreateTimerUI()
     ns.db.compactMode = not ns.db.compactMode
     ApplyLayoutMode()
@@ -1210,7 +1243,7 @@ function mod:OnInit()
     tracker:RegisterEvent("PLAYER_REGEN_DISABLED")
     tracker:RegisterEvent("PLAYER_LOGOUT")
 
-    tracker:SetScript("OnEvent", function(_, event, arg1)
+    tracker:SetScript("OnEvent", function(_, event, arg1, arg2)
         if event == "PLAYER_LOGOUT" then
             state.lastSaveTime = GetTime()
 

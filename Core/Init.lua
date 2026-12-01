@@ -12,18 +12,21 @@ ns.Colors = {
 }
 
 ns.Defaults = {
-    farmTimer          = true,
+    farmTimer          = false,
     timerDungeonMode   = true,
     timerVendorOnly    = false,
     timerLootOpen      = false,
-    timerLootMinQual   = 0,                 -- 0=All, 1=Common+, 2=Uncommon+, 3=Rare+, 4=Epic+, 5=Legendary+
-    timerTheme         = "dark",            -- "dark" or "classic"
-    timerFont          = "Friz Quadrata",
-    timerFontSize      = 11,                -- 8 - 64 px
+    lootMinQuality     = 0,                 -- 0=All, 1=Common+, 2=Uncommon+, 3=Rare+, 4=Epic+, 5=Legendary+
+    timerTheme         = "dark",            -- "dark" or "classic" (used when EUI skinning is off/uninstalled)
+    useEUIGlobalFont   = true,              -- Uses EllesmereUI's global font when EUI is installed
+    timerTheme         = "forever",         -- "forever", "eui", "dark", or "classic"
+    timerFont          = "Friz Quadrata TT",
+    timerFontSize      = 11,                -- 6 - 72 px
+    timerWindowScale   = 100,               -- 30 - 300 %
     timerBgAlpha       = 0.92,              -- 0.10 - 1.00 background opacity
     timerAutoStart     = true,
     timerLocked        = false,
-    compactClickThru   = false,             -- click-through Compact Mode when locked
+    compactClickThru   = false,
     timerMinimap       = true,
     timerMinimapAngle  = 220,
     timerPos           = { point = "CENTER", x = 0, y = 120 },
@@ -32,12 +35,11 @@ ns.Defaults = {
     ahPriceSource      = "AUTO",            -- AUTO, TSM_MIN, TSM_MARKET, TSM_HIST, AUCTIONATOR, VENDOR
     dropAlertEnabled   = true,
     dropAlertMuted     = false,
-    dropAlertSound     = "COIN",            -- COIN, PING, WHISPER, READY, QUEST, RAID_WARN
-    dropAlertThreshold = 20000,             -- 2g default (0 = alert on every drop)
+    dropAlertSound     = "RAID_WARNING",    -- RAID_WARNING, LEVEL_UP, QUEST_DONE, BELL, NONE
+    dropAlertThreshold = 20000,             -- 2g default
     globalBlacklist    = {},
 
     -- UI Element Toggles
-    timerWindowScale   = 100, -- Percentage (100 = 1.0x scale)
     showTotalGold      = true,
     showXpPerHour      = true,
     showTimeToLevel    = true,
@@ -48,16 +50,16 @@ ns.Defaults = {
     showBagSpace       = true,
     compactMode        = false,
 
-    -- Automation & Session Goal
+    -- Automation & Session Goal Bar
     autoPauseAFK       = true,
     autoPauseCity      = true,
     autoResume         = true,
     autoResumeCombat   = false,
     showGoalBar        = true,
-    goalBarTexture     = "Blizzard",
-    goalBarColorMode   = "solid", -- "solid" or "completion"
-    goalBarColor       = { r = 0.0, g = 0.72, b = 0.95 },
     sessionGoalCopper  = 1000000,           -- 100g default
+    goalBarTexture     = "Blizzard",
+    goalBarColorMode   = "solid",           -- "solid" or "completion"
+    goalBarColor       = { r = 0.0, g = 0.72, b = 0.95 },
 }
 
 function ns:RegisterModule(name, tbl)

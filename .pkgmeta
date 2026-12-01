@@ -1,10 +1,16 @@
 package-as: FarmTracker
 
+manual-changelog:  
+  filename: CHANGELOG.md  
+  markup-type: markdown
+
 ignore:
   - README.md
   - CHANGELOG.md
+  - AGENTS.md
   - .gitignore
   - .github
+  - .gitattributes
   - Modules/Template.lua
   - Media/*.png
   - Media/*.jpg

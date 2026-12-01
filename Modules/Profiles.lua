@@ -13,7 +13,9 @@ local PROFILE_KEYS = {
     "timerLootOpen",
     "lootMinQuality",
     "timerVendorOnly",
+    "useEUIGlobalFont",
     "timerFontSize",
+    "timerWindowScale",
     "timerFont",
     "timerTheme",
     "timerBgAlpha",
@@ -21,13 +23,14 @@ local PROFILE_KEYS = {
     "compactClickThru",
     "ahPriceSource",
     "dropAlertEnabled",
+    "dropAlertMuted",
     "dropAlertThreshold",
     "dropAlertSound",
     "showGoalBar",
+    "sessionGoalCopper",
     "goalBarTexture",
     "goalBarColorMode",
     "goalBarColor",
-    "sessionGoalCopper",
     "showTotalGold",
     "showTotalRuns",
     "showRunsPerHour",
@@ -42,7 +45,6 @@ local PROFILE_KEYS = {
     "autoResume",
     "autoResumeCombat",
     "globalBlacklist",
-    "timerWindowScale",
 }
 
 local function CloneValue(val)
@@ -189,7 +191,8 @@ function Profiles.DeleteProfile(profileName)
         end
     end
 
-    if ns.Utiils.GetCharacterKey() and db.charProfileAssignments[GetCharacterKey()] == "Default" then
+    local curChar = ns.Utils.GetCharacterKey()
+    if curChar and db.charProfileAssignments[curChar] == "Default" then
         Profiles.ApplyProfile("Default")
     end
 
@@ -204,8 +207,9 @@ function Profiles.NotifyAllUI()
         ns.MinimapButton:Refresh()
     end
     local histMod = ns.Modules["History"]
-    if histMod and histMod.RefreshList then
-        histMod:RefreshList()
+    if histMod then
+        if histMod.RefreshTheme then histMod:RefreshTheme() end
+        if histMod.RefreshList then histMod:RefreshList() end
     end
     local ffMod = ns.Modules["FarmFinder"]
     if ffMod then
@@ -215,6 +219,9 @@ function Profiles.NotifyAllUI()
     local optMod = ns.Modules["Options"]
     if optMod and optMod.RefreshUI then
         optMod:RefreshUI()
+    end
+    if ns.EllesmereIntegration and ns.EllesmereIntegration.InvalidateConfigCache then
+        ns.EllesmereIntegration:InvalidateConfigCache()
     end
 end
 

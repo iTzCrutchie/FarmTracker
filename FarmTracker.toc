@@ -6,7 +6,7 @@
 ## Category: Economy
 ## IconTexture: Interface\AddOns\FarmTracker\Media\icon
 ## SavedVariables: FarmTrackerDB
-## OptionalDeps: TradeSkillMaster, Auctionator
+## OptionalDeps: TradeSkillMaster, Auctionator, EllesmereUI, LibSharedMedia-3.0
 
 # Core
 Core\Init.lua
@@ -30,5 +30,6 @@ Data\Fishing.lua
 
 Modules\FarmFinder.lua
 Modules\Options.lua
+Modules\EllesmereIntegration.lua
 Modules\MinimapButton.lua
 Modules\VersionCheck.lua
