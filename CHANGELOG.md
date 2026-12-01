@@ -3,7 +3,7 @@
 ### `CHANGELOG.md`
 
 ```markdown
-## [0.0.8] - 
+## [0.1.0] - 
 
 ### Added
 * Added compatibility for EllesmereUI if installed
