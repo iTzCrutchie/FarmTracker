@@ -27,6 +27,8 @@ Data\Herbalism.lua
 Data\Skinning.lua
 Data\Cloth.lua
 Data\Fishing.lua
+Data\Dungeons.lua
+Data\MobGrind.lua
 
 Modules\FarmFinder.lua
 Modules\Options.lua

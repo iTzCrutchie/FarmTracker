@@ -22,6 +22,8 @@ local PROFILE_KEYS = {
     "compactMode",
     "compactClickThru",
     "ahPriceSource",
+    "deValueMode",
+    "finderKnownProfsOnly",
     "dropAlertEnabled",
     "dropAlertMuted",
     "dropAlertThreshold",
@@ -197,32 +199,6 @@ function Profiles.DeleteProfile(profileName)
     end
 
     return true
-end
-
-function Profiles.NotifyAllUI()
-    if ns.Tracker and ns.Tracker.RefreshSettings then
-        ns.Tracker:RefreshSettings()
-    end
-    if ns.MinimapButton and ns.MinimapButton.Refresh then
-        ns.MinimapButton:Refresh()
-    end
-    local histMod = ns.Modules["History"]
-    if histMod then
-        if histMod.RefreshTheme then histMod:RefreshTheme() end
-        if histMod.RefreshList then histMod:RefreshList() end
-    end
-    local ffMod = ns.Modules["FarmFinder"]
-    if ffMod then
-        if ffMod.RefreshTheme then ffMod:RefreshTheme() end
-        if ffMod.RefreshList then ffMod:RefreshList() end
-    end
-    local optMod = ns.Modules["Options"]
-    if optMod and optMod.RefreshUI then
-        optMod:RefreshUI()
-    end
-    if ns.EllesmereIntegration and ns.EllesmereIntegration.InvalidateConfigCache then
-        ns.EllesmereIntegration:InvalidateConfigCache()
-    end
 end
 
 function Profiles:OnInit()

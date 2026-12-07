@@ -2,3 +2,6 @@
 /Media/*.png
 /Media/*.jpg
 /Modules/Template.lua
+
+# Agents file for codex
+AGENTS.md

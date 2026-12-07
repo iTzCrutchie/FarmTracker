@@ -5,13 +5,7 @@ ns.MinimapButton = mod
 local button = nil
 
 local function GetAddonIconPath()
-    local tocIcon
-    if C_AddOns and C_AddOns.GetAddOnMetadata then
-        tocIcon = C_AddOns.GetAddOnMetadata(addonName, "IconTexture")
-    elseif GetAddOnMetadata then
-        tocIcon = GetAddOnMetadata(addonName, "IconTexture")
-    end
-
+    local tocIcon = ns.Utils.GetAddonMetadata(addonName, "IconTexture")
     if tocIcon and tocIcon ~= "" then
         return tocIcon
     end
@@ -40,6 +34,8 @@ end
 
 function mod:OnInit()
     if not ns.db.farmTimer then return end
+
+    local btn = CreateFrame("Button", "FarmTrackerMinimapButton", Minimap)
     btn:SetSize(31, 31)
     btn:SetFrameStrata("MEDIUM")
     btn:SetFrameLevel(8)

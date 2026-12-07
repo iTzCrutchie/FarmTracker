@@ -5,9 +5,81 @@ ns.Utils = Utils
 
 local copyPopup = nil
 local reloadPopup = nil
+local knownProfessions
+
+local PROFESSION_NAMES = {
+    [186] = "Mining",
+    [182] = "Herbalism",
+    [393] = "Skinning",
+    [356] = "Fishing",
+    [333] = "Enchanting",
+    [197] = "Tailoring",
+    [165] = "Leatherworking",
+    [164] = "Blacksmithing",
+    [202] = "Engineering",
+    [171] = "Alchemy",
+    [185] = "Cooking",
+    [129] = "First Aid",
+}
 
 function Utils.GetCharacterKey()
     return UnitName("player") or "Unknown"
+end
+
+local function ReadKnownProfessions()
+    local known = {}
+    if _G.GetProfessions and _G.GetProfessionInfo then
+        local indices = { _G.GetProfessions() }
+        for _, index in pairs(indices) do
+            local _, _, rank, _, _, _, skillLine = _G.GetProfessionInfo(index)
+            local name = PROFESSION_NAMES[skillLine]
+            if name and rank and rank > 0 then
+                known[name] = rank
+            end
+        end
+        if next(known) then return known end
+    end
+
+    if _G.GetNumSkillLines and _G.GetSkillLineInfo then
+        local names = {}
+        local tradeSkillUI = _G.C_TradeSkillUI
+        local getDisplayName = tradeSkillUI and tradeSkillUI.GetTradeSkillDisplayName
+        for skillLine, canonical in pairs(PROFESSION_NAMES) do
+            names[canonical] = canonical
+            local localized = getDisplayName and getDisplayName(skillLine)
+            if localized then names[localized] = canonical end
+        end
+
+        for index = 1, _G.GetNumSkillLines() do
+            local name, isHeader, _, rank = _G.GetSkillLineInfo(index)
+            local canonical = names[name]
+            if canonical and not isHeader and rank and rank > 0 then
+                known[canonical] = rank
+            end
+        end
+    end
+    return known
+end
+
+-- Treat the returned lookup as read-only.
+function Utils.GetKnownProfessions()
+    if not knownProfessions then
+        knownProfessions = ReadKnownProfessions()
+    end
+    return knownProfessions
+end
+
+local professionEvents = CreateFrame("Frame")
+professionEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
+professionEvents:RegisterEvent("CHAT_MSG_SKILL")
+-- Some clients expose the legacy skill API without this event.
+pcall(professionEvents.RegisterEvent, professionEvents, "SKILL_LINES_CHANGED")
+professionEvents:SetScript("OnEvent", function()
+    knownProfessions = nil
+end)
+
+function Utils.HasProfession(profName)
+    return Utils.GetKnownProfessions()[profName] ~= nil
 end
 
 function Utils.SafeGetItemInfo(item)
@@ -107,24 +179,169 @@ function Utils.FormatXP(xp)
     return tostring(xp)
 end
 
-function Utils.IsMaxLevel()
-    return (UnitLevel("player") or 60) >= 60
+function Utils.IsMaxLevel(level)
+    return (tonumber(level) or UnitLevel("player") or 60) >= 60
 end
 
 function Utils.GetFreeBagSlots()
+    local getFreeSlots = (_G.C_Container and _G.C_Container.GetContainerNumFreeSlots)
+        or _G.GetContainerNumFreeSlots
+    if not getFreeSlots then return 0 end
+
     local totalFree = 0
     for bag = 0, 4 do
-        local free, bagType
-        if _G.C_Container and _G.C_Container.GetContainerNumFreeSlots then
-            free, bagType = _G.C_Container.GetContainerNumFreeSlots(bag)
-        elseif _G.GetContainerNumFreeSlots then
-            free, bagType = _G.GetContainerNumFreeSlots(bag)
-        end
+        local free, bagType = getFreeSlots(bag)
         if free and (bagType == nil or bagType == 0) then
             totalFree = totalFree + free
         end
     end
     return totalFree
+end
+
+function Utils.Clamp(value, minValue, maxValue)
+    if value < minValue then return minValue end
+    if value > maxValue then return maxValue end
+    return value
+end
+
+function Utils.GetAddonMetadata(addonName, key)
+    local getMetadata = (_G.C_AddOns and _G.C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata
+    if getMetadata then return getMetadata(addonName, key) end
+end
+
+function Utils.SetItemTooltip(owner, itemID, itemLink)
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    if itemLink then
+        GameTooltip:SetHyperlink(itemLink)
+    elseif GameTooltip.SetItemByID then
+        GameTooltip:SetItemByID(itemID)
+    else
+        GameTooltip:SetHyperlink("item:" .. itemID)
+    end
+end
+
+function Utils.AnchorListRow(row, parent, index, height)
+    local y = -(index - 1) * height
+    row:SetHeight(height)
+    row:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
+    row:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, y)
+end
+
+function Utils.ShowSettingsDropdown(menu, anchor, items, selectedKey, onSelect, opts, style)
+    local width = math.max(170, math.floor((anchor:GetWidth() or 170) + 0.5))
+    local rowHeight = style.rowHeight + (opts.isTexture and 2 or 0)
+    local contentHeight = #items * rowHeight
+    menu.ownerBtn = anchor
+    menu.onSelect = onSelect
+    menu:SetSize(width, math.min(style.maxHeight, contentHeight + style.padding))
+    menu.scrollChild:SetWidth(width - 28)
+
+    for index, item in ipairs(items) do
+        local row = menu.rows[index]
+        if not row then
+            row = CreateFrame("Button", nil, menu.scrollChild)
+            row.bg = row:CreateTexture(nil, "BACKGROUND")
+            row.bg:SetPoint("TOPLEFT", 2, -2)
+            row.bg:SetPoint("BOTTOMRIGHT", -2, 2)
+
+            local highlight = row:CreateTexture(nil, "HIGHLIGHT")
+            highlight:SetAllPoints()
+            highlight:SetColorTexture(0.2, 0.5, 0.8, style.highlightAlpha)
+
+            row.txt = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            row.txt:SetPoint("LEFT", 6, 0)
+            row.txt:SetPoint("RIGHT", -6, 0)
+            row.txt:SetJustifyH("LEFT")
+            row.txt:SetWordWrap(false)
+            row:SetScript("OnClick", function(self)
+                local selectItem = menu.onSelect
+                local selectedItem = self.item
+                menu.onSelect = nil
+                menu:Hide()
+                if selectItem then selectItem(selectedItem) end
+            end)
+            menu.rows[index] = row
+        end
+
+        row.item = item
+        row:ClearAllPoints()
+        Utils.AnchorListRow(row, menu.scrollChild, index, rowHeight)
+        local selected = item.key == selectedKey
+        local r, g, b = style.red, style.green, style.blue
+        if opts.isTexture and item.path then
+            row.bg:SetTexture(item.path)
+            row.bg:SetVertexColor(style.previewRed or r, style.previewGreen or g, style.previewBlue or b,
+                selected and 0.65 or 0.35)
+            row.bg:Show()
+        elseif selected then
+            row.bg:SetColorTexture(r, g, b, style.selectionAlpha)
+            row.bg:Show()
+        else
+            row.bg:Hide()
+        end
+
+        if opts.isFont and item.path then
+            local ok = row.txt:SetFont(item.path, 11, "")
+            row.txt:SetText(item.label)
+            if not ok or (row.txt:GetStringWidth() or 0) == 0 then
+                row.txt:SetFont(style.font, 11, "")
+                row.txt:SetText(item.label)
+            end
+        else
+            row.txt:SetFont(style.font, 11, "")
+            local label = selected and not style.useAccentText and ("|cff00ccff" .. item.label .. "|r") or item.label
+            row.txt:SetText(label)
+        end
+        if style.useAccentText then
+            if selected then row.txt:SetTextColor(r, g, b) else row.txt:SetTextColor(0.92, 0.92, 0.92) end
+        end
+        row:Show()
+    end
+
+    for index = #items + 1, #menu.rows do
+        menu.rows[index].item = nil
+        menu.rows[index]:Hide()
+    end
+    menu.scrollChild:SetHeight(math.max(contentHeight, 1))
+    menu:ClearAllPoints()
+    menu:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
+    menu:Show()
+end
+
+function Utils.RemoveBlacklistItem(key, itemID)
+    local blacklist = ns.db.globalBlacklist
+    if not blacklist then return end
+    blacklist[key] = nil
+    blacklist[itemID] = nil
+    blacklist[tostring(itemID)] = nil
+end
+
+function Utils.NotifySettingsChanged(profileApplied, repriceFarms)
+    local eui = _G.EllesmereUI
+    if eui and eui.IsSearchPrebuild and eui.IsSearchPrebuild() then return end
+
+    if not profileApplied then
+        ns.Profiles.SyncCurrentProfileFromDB()
+    end
+
+    if ns.Tracker then ns.Tracker:RefreshSettings(profileApplied or repriceFarms) end
+    if ns.MinimapButton then ns.MinimapButton:Refresh() end
+
+    local history = ns.Modules.History
+    if history then
+        if profileApplied then history:RefreshList() else history:RefreshTheme() end
+    end
+    local finder = ns.Modules.FarmFinder
+    if finder then
+        finder:RefreshTheme()
+        if profileApplied or repriceFarms then finder:RefreshList(true) end
+    end
+
+    if profileApplied then
+        local options = ns.Modules.Options
+        if options then options:RefreshUI() end
+        if ns.EllesmereIntegration then ns.EllesmereIntegration:InvalidateConfigCache() end
+    end
 end
 
 function Utils.ParseLootedCoin(msg)
@@ -140,37 +357,51 @@ function Utils.ParseLootedCoin(msg)
     return (gold * 10000) + (silver * 100) + copper
 end
 
-function Utils.GetAvailableFonts()
-    local fonts = {}
-    local seen  = {}
+local BUILTIN_FONTS = {
+    ["Friz Quadrata TT"] = "Fonts\\FRIZQT__.TTF",
+    ["Arial Narrow"] = "Fonts\\ARIALN.TTF",
+    ["Morpheus"] = "Fonts\\MORPHEUS.TTF",
+    ["Skurri"] = "Fonts\\skurri.ttf",
+}
 
-    local function AddFont(name, path)
-        if name and path and not seen[name] then
+local BUILTIN_BAR_TEXTURES = {
+    ["Blizzard"] = "Interface\\TargetingFrame\\UI-StatusBar",
+    ["Blizzard Raid"] = "Interface\\RaidFrame\\Raid-Bar-Hp-Fill",
+    ["Blizzard Skill"] = "Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar",
+    ["Flat (Solid)"] = "Interface\\Buttons\\WHITE8x8",
+}
+
+local function GetSharedMedia()
+    return _G.LibStub and _G.LibStub("LibSharedMedia-3.0", true)
+end
+
+local function GetMediaList(builtins, mediaType, extraFiles, extraNames)
+    local entries, seen = {}, {}
+    local function Add(name, path)
+        if path and not seen[name] then
             seen[name] = true
-            table.insert(fonts, { name = name, path = path })
+            entries[#entries + 1] = { name = name, key = name, label = name, path = path }
         end
     end
 
-    AddFont("Friz Quadrata TT", "Fonts\\FRIZQT__.TTF")
-    AddFont("Arial Narrow",     "Fonts\\ARIALN.TTF")
-    AddFont("Morpheus",         "Fonts\\MORPHEUS.TTF")
-    AddFont("Skurri",           "Fonts\\skurri.ttf")
-
-    local lsm = _G.LibStub and _G.LibStub("LibSharedMedia-3.0", true)
+    for name, path in pairs(builtins) do Add(name, path) end
+    local lsm = GetSharedMedia()
     if lsm and lsm.List and lsm.Fetch then
-        for _, name in ipairs(lsm:List("font")) do
-            local path = lsm:Fetch("font", name, true)
-            if path then
-                AddFont(name, path)
-            end
+        for _, name in ipairs(lsm:List(mediaType)) do
+            Add(name, lsm:Fetch(mediaType, name, true))
         end
     end
+    if type(extraFiles) == "table" then
+        for key, path in pairs(extraFiles) do
+            Add((extraNames and extraNames[key]) or tostring(key), path)
+        end
+    end
+    table.sort(entries, function(a, b) return a.label:lower() < b.label:lower() end)
+    return entries
+end
 
-    table.sort(fonts, function(a, b)
-        return a.name:lower() < b.name:lower()
-    end)
-
-    return fonts
+function Utils.GetAvailableFonts()
+    return GetMediaList(BUILTIN_FONTS, "font")
 end
 
 function Utils.GetSelectedFontPath()
@@ -193,63 +424,35 @@ function Utils.GetSelectedFontPath()
     end
 
     local selected = (ns.db and ns.db.timerFont) or "Friz Quadrata TT"
-    for _, fInfo in ipairs(Utils.GetAvailableFonts()) do
-        if fInfo.name == selected then
-            return fInfo.path
-        end
-    end
-    return STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+    local builtin = BUILTIN_FONTS[selected]
+    if builtin then return builtin end
+    local lsm = GetSharedMedia()
+    local path = lsm and lsm.Fetch and lsm:Fetch("font", selected, true)
+    return path or STANDARD_TEXT_FONT or BUILTIN_FONTS["Friz Quadrata TT"]
 end
 
 function Utils.GetAvailableBarTextures()
-    local textures = {}
-    local seen = {}
-
-    local function AddTex(name, path)
-        if name and path and not seen[name] then
-            seen[name] = true
-            table.insert(textures, { name = name, path = path })
-        end
-    end
-
-    AddTex("Blizzard",       "Interface\\TargetingFrame\\UI-StatusBar")
-    AddTex("Blizzard Raid",  "Interface\\RaidFrame\\Raid-Bar-Hp-Fill")
-    AddTex("Blizzard Skill", "Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar")
-    AddTex("Flat (Solid)",   "Interface\\Buttons\\WHITE8x8")
-
-    local lsm = _G.LibStub and _G.LibStub("LibSharedMedia-3.0", true)
-    if lsm and lsm.List and lsm.Fetch then
-        for _, name in ipairs(lsm:List("statusbar")) do
-            local path = lsm:Fetch("statusbar", name, true)
-            if path then
-                AddTex(name, path)
-            end
-        end
-    end
-
-    if _G.EllesmereUI and type(_G.EllesmereUI.BAR_TEXTURE_FILES) == "table" then
-        local names = _G.EllesmereUI.BAR_TEXTURE_NAMES or {}
-        for key, path in pairs(_G.EllesmereUI.BAR_TEXTURE_FILES) do
-            local label = names[key] or tostring(key)
-            AddTex(label, path)
-        end
-    end
-
-    table.sort(textures, function(a, b)
-        return a.name:lower() < b.name:lower()
-    end)
-
-    return textures
+    local eui = _G.EllesmereUI
+    return GetMediaList(BUILTIN_BAR_TEXTURES, "statusbar",
+        eui and eui.BAR_TEXTURE_FILES, eui and eui.BAR_TEXTURE_NAMES)
 end
 
 function Utils.GetSelectedBarTexturePath()
-    local target = ns.db and ns.db.goalBarTexture or "Blizzard"
-    for _, info in ipairs(Utils.GetAvailableBarTextures()) do
-        if info.name == target then
-            return info.path
+    local selected = (ns.db and ns.db.goalBarTexture) or "Blizzard"
+    local builtin = BUILTIN_BAR_TEXTURES[selected]
+    if builtin then return builtin end
+    local lsm = GetSharedMedia()
+    local path = lsm and lsm.Fetch and lsm:Fetch("statusbar", selected, true)
+    if path then return path end
+
+    local eui = _G.EllesmereUI
+    if eui and type(eui.BAR_TEXTURE_FILES) == "table" then
+        local names = eui.BAR_TEXTURE_NAMES
+        for key, file in pairs(eui.BAR_TEXTURE_FILES) do
+            if ((names and names[key]) or tostring(key)) == selected and file then return file end
         end
     end
-    return "Interface\\TargetingFrame\\UI-StatusBar"
+    return BUILTIN_BAR_TEXTURES.Blizzard
 end
 
 -- =============================================================================
@@ -336,10 +539,122 @@ function Utils.ApplyBackdropTheme(frame, isTab, useCustomAlpha, shellOpts)
     end
 end
 
--- =============================================================================
--- Alert Sounds
--- =============================================================================
-Utils.AlertSounds = {
+Utils.AH_SOURCES = {
+    { key = "AUTO",        label = "Auto (TSM / Auc)" },
+    { key = "TSM_MIN",     label = "TSM: Min Buyout" },
+    { key = "TSM_MARKET",  label = "TSM: Market" },
+    { key = "TSM_HIST",    label = "TSM: Historical" },
+    { key = "AUCTIONATOR", label = "Auctionator" },
+    { key = "VENDOR",      label = "Vendor Only" },
+}
+
+Utils.DE_MODES = {
+    { key = "AUTO",   label = "Auto (If Enchanter)" },
+    { key = "ALWAYS", label = "Always Use Best DE" },
+    { key = "OFF",    label = "Off" },
+}
+
+function Utils.FormatGoldInput(copper)
+    copper = math.floor(copper or 0)
+    if copper <= 0 then return "0g" end
+    local g = math.floor(copper / 10000)
+    local s = math.floor((copper % 10000) / 100)
+    local c = copper % 100
+    local parts = {}
+    if g > 0 then table.insert(parts, g .. "g") end
+    if s > 0 then table.insert(parts, s .. "s") end
+    if c > 0 then table.insert(parts, c .. "c") end
+    return table.concat(parts, " ")
+end
+
+function Utils.ParseGoldInput(text, fallback)
+    if not text then return fallback or 0 end
+    local clean = string.lower(strtrim(text))
+    if clean == "" or clean == "0" or clean == "0c" or clean == "0g" then return 0 end
+
+    local g = tonumber(string.match(clean, "(%d+%.?%d*)%s*g")) or 0
+    local s = tonumber(string.match(clean, "(%d+)%s*s")) or 0
+    local c = tonumber(string.match(clean, "(%d+)%s*c")) or 0
+
+    if g > 0 or s > 0 or c > 0 then
+        return math.floor((g * 10000) + (s * 100) + c + 0.5)
+    end
+
+    local plain = tonumber(clean)
+    if plain and plain >= 0 then
+        return math.floor((plain * 10000) + 0.5)
+    end
+    return fallback or 0
+end
+
+function Utils.GetLabelForKey(list, key, fallback)
+    for _, item in ipairs(list) do
+        if item.key == key then return item.label end
+    end
+    return fallback or tostring(key)
+end
+
+function Utils.OpenColorPicker(initialColor, onApply)
+    local defaults = ns.Defaults.goalBarColor
+    local c = initialColor or defaults
+    local prevR, prevG, prevB = c.r or defaults.r, c.g or defaults.g, c.b or defaults.b
+
+    if ColorPickerFrame and ColorPickerFrame.SetupColorPickerAndShow then
+        ColorPickerFrame:SetupColorPickerAndShow({
+            r = prevR,
+            g = prevG,
+            b = prevB,
+            hasOpacity = false,
+            swatchFunc = function()
+                local r, g, b = ColorPickerFrame:GetColorRGB()
+                onApply(r, g, b)
+            end,
+            cancelFunc = function()
+                onApply(prevR, prevG, prevB)
+            end,
+        })
+    elseif ColorPickerFrame then
+        ColorPickerFrame.hasOpacity = false
+        ColorPickerFrame.previousValues = { prevR, prevG, prevB }
+        ColorPickerFrame.func = function()
+            local r, g, b = ColorPickerFrame:GetColorRGB()
+            onApply(r, g, b)
+        end
+        ColorPickerFrame.cancelFunc = function(prev)
+            if prev then onApply(prev[1], prev[2], prev[3]) end
+        end
+        ColorPickerFrame:SetColorRGB(prevR, prevG, prevB)
+        ColorPickerFrame:Hide()
+        ColorPickerFrame:Show()
+    end
+end
+
+function Utils.GetSortedBlacklistItems()
+    local items = {}
+    local bl = ns.db and ns.db.globalBlacklist
+    if not bl then return items end
+
+    for k, v in pairs(bl) do
+        if v then
+            local id = tonumber(k)
+            if id then
+                local name, link, _, _, _, _, _, _, _, icon = Utils.SafeGetItemInfo(id)
+                table.insert(items, {
+                    key  = k,
+                    id   = id,
+                    name = name or ("Item #" .. id),
+                    link = link,
+                    icon = icon,
+                })
+            end
+        end
+    end
+    table.sort(items, function(a, b) return string.lower(a.name) < string.lower(b.name) end)
+
+    return items
+end
+
+Utils.ALERT_SOUNDS = {
     { key = "COIN",      label = "Loot Coins",     id = (SOUNDKIT and SOUNDKIT.LOOT_WINDOW_COIN_SOUND) or 120 },
     { key = "PING",      label = "Map Ping",       id = (SOUNDKIT and SOUNDKIT.MAP_PING) or 3175 },
     { key = "WHISPER",   label = "Whisper Chime",  id = (SOUNDKIT and SOUNDKIT.TELL_MESSAGE) or 3081 },
@@ -348,7 +663,7 @@ Utils.AlertSounds = {
     { key = "LEVEL_UP",     label = "Level Up",       id = (SOUNDKIT and SOUNDKIT.LEVELUP) or 888 },
     { key = "QUEST_DONE",   label = "Quest Complete", id = (SOUNDKIT and SOUNDKIT.IG_QUEST_LIST_COMPLETE) or 878 },
     { key = "BELL",         label = "Auction Bell",   id = (SOUNDKIT and SOUNDKIT.AUCTION_WINDOW_OPEN) or 5274 },
-    { key = "NONE",         label = "Silent",         id = nil },
+    { key = "NONE",         label = "Silent (Flash Only)",         id = nil },
 }
 
 function Utils.PlayDropAlertSound()
@@ -358,7 +673,7 @@ function Utils.PlayDropAlertSound()
     if soundKey == "NONE" then return end
 
     local soundID = (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959
-    for _, s in ipairs(Utils.AlertSounds) do
+    for _, s in ipairs(Utils.ALERT_SOUNDS) do
         if s.key == soundKey then
             soundID = s.id
             break

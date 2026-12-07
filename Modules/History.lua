@@ -40,12 +40,12 @@ function mod:RefreshList()
         local row = histRows[i]
         if not row then
             row = CreateFrame("Button", nil, histFrame.scrollChild)
-            row:SetHeight(rowHeight)
+            Utils.AnchorListRow(row, histFrame.scrollChild, i, rowHeight)
+            row.listIndex = i
 
             local bg = row:CreateTexture(nil, "BACKGROUND")
             bg:SetAllPoints()
             bg:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.04 or 0.0)
-            row.bg = bg
 
             local hl = row:CreateTexture(nil, "HIGHLIGHT")
             hl:SetAllPoints()
@@ -56,6 +56,10 @@ function mod:RefreshList()
             delBtn:SetPoint("RIGHT", -2, 0)
             delBtn:SetNormalFontObject("GameFontHighlightSmall")
             delBtn:SetText("|cffff5555x|r")
+            delBtn:SetScript("OnClick", function(self)
+                table.remove(EnsureHistoryDB(), self:GetParent().listIndex)
+                mod:RefreshList()
+            end)
             row.delBtn = delBtn
 
             local saveBtn = CreateFrame("Button", nil, row)
@@ -69,6 +73,10 @@ function mod:RefreshList()
                 GameTooltip:Show()
             end)
             saveBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            saveBtn:SetScript("OnClick", function(self)
+                local finder = ns.Modules.FarmFinder
+                if finder then finder:PromptSaveFromHistory(self:GetParent().entryData) end
+            end)
             row.saveBtn = saveBtn
 
             local gphTxt = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -152,9 +160,6 @@ function mod:RefreshList()
         end
 
         row.entryData = entry
-        row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", histFrame.scrollChild, "TOPLEFT", 0, -((i - 1) * rowHeight))
-        row:SetPoint("TOPRIGHT", histFrame.scrollChild, "TOPRIGHT", 0, -((i - 1) * rowHeight))
 
         local datePrefix = entry.dateStr and ("|cffaaaaaa" .. entry.dateStr .. "|r  ") or ""
         row.zoneTxt:SetText(datePrefix .. (entry.zone or "Unknown"))
@@ -162,22 +167,11 @@ function mod:RefreshList()
         row.netTxt:SetText(Utils.FormatMoneyUI(entry.netCopper))
         row.gphTxt:SetText(Utils.FormatMoneyUI(entry.gphCopper) .. "/hr")
 
-        row.saveBtn:SetScript("OnClick", function()
-            local ffMod = ns.Modules["FarmFinder"]
-            if ffMod and ffMod.PromptSaveFromHistory then
-                ffMod:PromptSaveFromHistory(entry)
-            end
-        end)
-
-        row.delBtn:SetScript("OnClick", function()
-            table.remove(list, i)
-            mod:RefreshList()
-        end)
-
         row:Show()
     end
 
     for i = #list + 1, #histRows do
+        histRows[i].entryData = nil
         histRows[i]:Hide()
     end
 
@@ -302,8 +296,4 @@ function mod:ToggleUI()
         self:RefreshList()
         f:Show()
     end
-end
-
-function mod:OnInit()
-    -- Created lazily on first open
 end

@@ -43,6 +43,9 @@ local autoPausedReason = nil
 local lastXP           = 0
 local lastXPMax        = 0
 local lastLevel        = 0
+local cachedFreeBagSlots = 0
+local cachedMaxLevel   = false
+local pricedAHSource, pricedVendorMode, pricedDisenchantMode, pricedBlacklist
 
 local function DebugPrint(msg)
     if debugMode then
@@ -109,36 +112,53 @@ local function IsDungeonMode()
     return ns.db.timerDungeonMode
 end
 
+local function RepriceLootEntry(entry, itemID)
+    local previous = entry.ahUnit or 0
+    local unitBest, srcTag, _, unitDE = ns.Pricing.GetEffectiveItemValue(
+        itemID, entry.link, entry.vendorUnit or 0, entry.isBoP, false)
+    entry.ahUnit = unitBest
+    entry.deUnit = unitDE
+    entry.valTag = srcTag
+    return unitBest, unitBest - previous
+end
+
 local function RecalculateLootTotals()
     local Pricing     = ns.Pricing
     local totalVendor = 0
     local totalAH     = 0
 
     for key, entry in pairs(state.lootLog) do
-        if not Pricing.IsItemBlocked(entry.itemID or key, state.sessionIgnored) then
-            local unitVendor = entry.vendorUnit or 0
-            local unitAH     = Pricing.GetItemAHValue(entry.itemID, entry.link, unitVendor, entry.isBoP)
-            entry.ahUnit     = unitAH
+        local itemID = entry.itemID or tonumber(key)
+        if not Pricing.IsItemBlocked(itemID or key, state.sessionIgnored) then
+            local unitBest    = RepriceLootEntry(entry, itemID)
             local count      = entry.count or 1
-            totalVendor      = totalVendor + (unitVendor * count)
-            totalAH          = totalAH + (unitAH * count)
+            totalVendor      = totalVendor + (entry.vendorUnit or 0) * count
+            totalAH          = totalAH + (unitBest * count)
         end
     end
 
     state.vendorCopper = totalVendor
     state.ahCopper     = totalAH
+    pricedAHSource = ns.db.ahPriceSource
+    pricedVendorMode = Pricing.IsVendorOnlyMode()
+    pricedDisenchantMode = not pricedVendorMode and Pricing.ShouldUseDisenchantValue()
+    pricedBlacklist = ns.db.globalBlacklist
 end
 
 local function GetHourlyRunCount()
-    local now = time()
-    local fresh = {}
-    for _, ts in ipairs(state.runTimestamps) do
-        if (now - ts) < 3600 then
-            table.insert(fresh, ts)
+    local cutoff = time() - 3600
+    local timestamps = state.runTimestamps
+    local count = 0
+    for index, timestamp in ipairs(timestamps) do
+        if timestamp > cutoff then
+            count = count + 1
+            if count ~= index then timestamps[count] = timestamp end
         end
     end
-    state.runTimestamps = fresh
-    return #fresh
+    for index = #timestamps, count + 1, -1 do
+        timestamps[index] = nil
+    end
+    return count
 end
 
 local function StartNextRun()
@@ -191,11 +211,8 @@ end
 local function ApplyFontSize()
     if not uiFrame then return end
 
-    local fontSize = tonumber(ns.db.timerFontSize) or BASE_FONT_SIZE
-    if fontSize < 6 then fontSize = 6 elseif fontSize > 72 then fontSize = 72 end
-
-    local scalePct = tonumber(ns.db.timerWindowScale) or 100
-    if scalePct < 30 then scalePct = 30 elseif scalePct > 300 then scalePct = 300 end
+    local fontSize = ns.Utils.Clamp(tonumber(ns.db.timerFontSize) or BASE_FONT_SIZE, 6, 72)
+    local scalePct = ns.Utils.Clamp(tonumber(ns.db.timerWindowScale) or 100, 30, 300)
 
     local fontPath = ns.Utils.GetSelectedFontPath()
 
@@ -249,7 +266,7 @@ local function ApplyLayoutMode()
 
     local compact     = (ns.db.compactMode == true)
     local dungeonMode = IsDungeonMode()
-    local maxLvl      = ns.Utils.IsMaxLevel()
+    local maxLvl      = cachedMaxLevel
     local fontSize    = tonumber(ns.db.timerFontSize) or BASE_FONT_SIZE
 
     uiFrame.dungeonCheck:SetChecked(dungeonMode)
@@ -440,15 +457,15 @@ local function UpdateDisplay()
     uiFrame.rows.gph.val:SetText(Utils.FormatMoneyUI(gphCopper) .. "/hr")
     uiFrame.rows.xph.val:SetText("|cffc080ff" .. Utils.FormatXP(xph) .. "/hr|r")
 
-    if xph > 0 and not Utils.IsMaxLevel() then
-        local remXP = (UnitXPMax("player") or 0) - (UnitXP("player") or 0)
+    if xph > 0 and not cachedMaxLevel then
+        local remXP = lastXPMax - lastXP
         local ttlSec = (remXP / xph) * 3600
         uiFrame.rows.ttl.val:SetText("|cffc080ff" .. Utils.FormatTTL(ttlSec) .. "|r")
     else
         uiFrame.rows.ttl.val:SetText("|cffaaaaaa--:--|r")
     end
 
-    local freeSlots = Utils.GetFreeBagSlots()
+    local freeSlots = cachedFreeBagSlots
     if freeSlots == 0 then
         uiFrame.rows.bags.val:SetText("|cffff33330 (FULL!)|r")
     elseif freeSlots <= 5 then
@@ -473,7 +490,7 @@ local function UpdateDisplay()
                 uiFrame.goalBar:SetStatusBarColor(0.15, 0.85, 0.25, 0.95)
             end
         else
-            local c = ns.db.goalBarColor or { r = 0.0, g = 0.72, b = 0.95 }
+            local c = ns.db.goalBarColor or ns.Defaults.goalBarColor
             uiFrame.goalBar:SetStatusBarColor(c.r or 0.0, c.g or 0.72, c.b or 0.95, 0.95)
         end
 
@@ -509,16 +526,23 @@ local function ProcessLootedItem(itemID, count, retryIfUncached)
     sellPrice = tonumber(sellPrice) or 0
     local isBoP = (bindType == 1)
 
-    local unitAH = Pricing.GetItemAHValue(itemID, cleanLink, sellPrice, isBoP)
+    local unitBest, srcTag, _, unitDE = Pricing.GetEffectiveItemValue(itemID, cleanLink, sellPrice, isBoP, false)
     local itemVendorTotal = sellPrice * count
-    local itemAHTotal     = unitAH * count
+    local itemAHTotal     = unitBest * count
 
     local key = tostring(itemID)
     local entry = state.lootLog[key]
+    local vendorChange, valueChange = itemVendorTotal, itemAHTotal
     if entry then
-        entry.count      = (entry.count or 0) + count
+        local previousCount = entry.count or 0
+        vendorChange = vendorChange + (sellPrice - (entry.vendorUnit or 0)) * previousCount
+        valueChange = valueChange + (unitBest - (entry.ahUnit or 0)) * previousCount
+        entry.count      = previousCount + count
         entry.vendorUnit = sellPrice
-        entry.ahUnit     = unitAH
+        entry.ahUnit     = unitBest
+        entry.deUnit     = unitDE
+        entry.valTag     = srcTag
+        entry.isBoP      = isBoP
         entry.quality    = itemQuality or entry.quality or 1
         if cleanLink then entry.link = cleanLink end
         if itemTexture then entry.icon = itemTexture end
@@ -531,14 +555,16 @@ local function ProcessLootedItem(itemID, count, retryIfUncached)
             quality    = itemQuality or 1,
             count      = count,
             vendorUnit = sellPrice,
-            ahUnit     = unitAH,
+            ahUnit     = unitBest,
+            deUnit     = unitDE,
+            valTag     = srcTag,
             isBoP      = isBoP,
         }
     end
 
     if not Pricing.IsItemBlocked(itemID, state.sessionIgnored) then
-        state.vendorCopper = state.vendorCopper + itemVendorTotal
-        state.ahCopper     = state.ahCopper + itemAHTotal
+        state.vendorCopper = state.vendorCopper + vendorChange
+        state.ahCopper     = state.ahCopper + valueChange
 
         if ns.db.dropAlertEnabled then
             local threshold = tonumber(ns.db.dropAlertThreshold) or 20000
@@ -976,6 +1002,7 @@ local function CreateTimerUI()
             return
         end
         ns.db.timerVendorOnly = not ns.db.timerVendorOnly
+        RecalculateLootTotals()
         UpdateDisplay()
         if ns.LootWindow then ns.LootWindow:UpdateList() end
     end)
@@ -1082,6 +1109,8 @@ local function CreateTimerUI()
     end)
 
     uiFrame = f
+    cachedFreeBagSlots = Utils.GetFreeBagSlots()
+    cachedMaxLevel = Utils.IsMaxLevel()
     ApplyTheme()
     ApplyLayoutMode()
     ApplyFontSize()
@@ -1117,7 +1146,7 @@ local function CheckEnabled()
     return true
 end
 
-function mod:RefreshSettings()
+function mod:RefreshSettings(forceReprice)
     if not uiFrame then return end
     if not ns.db.farmTimer then
         state.isRunning = false
@@ -1130,13 +1159,18 @@ function mod:RefreshSettings()
         uiFrame:Hide()
         return
     end
-    RecalculateLootTotals()
+    local Pricing = ns.Pricing
+    local useVendor = Pricing.IsVendorOnlyMode()
+    local useDisenchant = not useVendor and Pricing.ShouldUseDisenchantValue()
+    local reprice = forceReprice or pricedAHSource ~= ns.db.ahPriceSource or pricedVendorMode ~= useVendor
+        or pricedDisenchantMode ~= useDisenchant or pricedBlacklist ~= ns.db.globalBlacklist
+    if reprice then RecalculateLootTotals() end
     ApplyTheme()
     ApplyLayoutMode()
     ApplyFontSize()
     ApplyLockState()
     UpdateDisplay()
-    if ns.LootWindow then ns.LootWindow:UpdateList() end
+    if reprice and ns.LootWindow then ns.LootWindow:UpdateList() end
 end
 
 function mod:ToggleUI()
@@ -1222,11 +1256,10 @@ function mod:OnInit()
     if not ns.db.farmTimer then return end
 
     InitSavedState()
-    CreateTimerUI()
-
     lastXP    = UnitXP("player") or 0
     lastXPMax = UnitXPMax("player") or 0
     lastLevel = UnitLevel("player") or 1
+    CreateTimerUI()
 
     local tracker = CreateFrame("Frame")
     tracker:RegisterEvent("CHAT_MSG_MONEY")
@@ -1247,10 +1280,16 @@ function mod:OnInit()
         if event == "PLAYER_LOGOUT" then
             state.lastSaveTime = GetTime()
 
-        elseif event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
+        elseif event == "PLAYER_ENTERING_WORLD" then
+            cachedMaxLevel = ns.Utils.IsMaxLevel()
+            mod:RefreshSettings(true)
+            CheckAutoStartDungeon()
+
+        elseif event == "ZONE_CHANGED_NEW_AREA" then
             CheckAutoStartDungeon()
 
         elseif event == "BAG_UPDATE_DELAYED" then
+            cachedFreeBagSlots = ns.Utils.GetFreeBagSlots()
             UpdateDisplay()
 
         elseif event == "PLAYER_FLAGS_CHANGED" and arg1 == "player" then
@@ -1295,24 +1334,25 @@ function mod:OnInit()
             local curXPMax = UnitXPMax("player") or 0
             local curLevel = UnitLevel("player") or lastLevel
 
-            if state.isRunning and not ns.Utils.IsMaxLevel() then
-                local gained = 0
+            local gained = 0
+            if state.isRunning and not ns.Utils.IsMaxLevel(curLevel) then
                 if curLevel > lastLevel then
                     gained = (lastXPMax - lastXP) + curXP
                 else
                     gained = curXP - lastXP
-                end
-                if gained > 0 then
-                    state.sessionXP = (state.sessionXP or 0) + gained
-                    UpdateDisplay()
                 end
             end
 
             lastXP    = curXP
             lastXPMax = curXPMax
             lastLevel = curLevel
+            if gained > 0 then
+                state.sessionXP = (state.sessionXP or 0) + gained
+                UpdateDisplay()
+            end
 
         elseif event == "PLAYER_LEVEL_UP" then
+            cachedMaxLevel = ns.Utils.IsMaxLevel(arg1)
             ApplyLayoutMode()
             UpdateDisplay()
 
@@ -1323,7 +1363,7 @@ function mod:OnInit()
             end
 
         elseif event == "CHAT_MSG_MONEY" and arg1 then
-            DebugPrint("CHAT_MSG_MONEY: " .. tostring(arg1))
+            if debugMode then DebugPrint("CHAT_MSG_MONEY: " .. tostring(arg1)) end
             if not state.isRunning then return end
             local copper = ns.Utils.ParseLootedCoin(arg1)
             if copper > 0 then
@@ -1331,16 +1371,24 @@ function mod:OnInit()
                 UpdateDisplay()
             end
 
-        elseif event == "GET_ITEM_INFO_RECEIVED" and arg1 then
+        elseif event == "GET_ITEM_INFO_RECEIVED" and arg1 and arg2 then
             local itemID = arg1
             local pendingCount = pendingItems[itemID]
-            if pendingCount and arg2 then
+            if pendingCount then
                 pendingItems[itemID] = nil
                 ProcessLootedItem(itemID, pendingCount, false)
+            else
+                local entry = state.lootLog[tostring(itemID)]
+                if entry and not ns.Pricing.IsItemBlocked(itemID, state.sessionIgnored) then
+                    local _, unitChange = RepriceLootEntry(entry, itemID)
+                    state.ahCopper = state.ahCopper + unitChange * (entry.count or 1)
+                    UpdateDisplay()
+                    if ns.LootWindow then ns.LootWindow:UpdateList() end
+                end
             end
 
         elseif event == "CHAT_MSG_LOOT" and arg1 then
-            DebugPrint("CHAT_MSG_LOOT: " .. gsub(tostring(arg1), "|", "||"))
+            if debugMode then DebugPrint("CHAT_MSG_LOOT: " .. gsub(tostring(arg1), "|", "||")) end
             if not state.isRunning then return end
 
             local lootMsg = arg1

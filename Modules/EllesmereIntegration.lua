@@ -1,5 +1,6 @@
 local _, ns = ...
 
+local Utils = ns.Utils
 local mod = ns:RegisterModule("EllesmereIntegration", {})
 ns.EllesmereIntegration = mod
 
@@ -7,70 +8,11 @@ local PLUGIN_ID    = "FarmTracker"
 local activeSkin   = nil
 local skinTargets  = {} -- [frame] = { kind = "...", arg = ... }
 local dropdownMenu = nil
-
-local AH_SOURCES = {
-    { key = "AUTO",        label = "Auto (TSM / Auc)" },
-    { key = "TSM_MIN",     label = "TSM: Min Buyout" },
-    { key = "TSM_MARKET",  label = "TSM: Market" },
-    { key = "TSM_HIST",    label = "TSM: Historical" },
-    { key = "AUCTIONATOR", label = "Auctionator" },
-    { key = "VENDOR",      label = "Vendor Only" },
+local DROPDOWN_STYLE = {
+    rowHeight = 22, maxHeight = 210, padding = 8,
+    highlightAlpha = 0.12, selectionAlpha = 0.22,
+    useAccentText = true,
 }
-
-local ALERT_SOUNDS = {
-    { key = "COIN",      label = "Loot Coins" },
-    { key = "PING",      label = "Map Ping" },
-    { key = "WHISPER",   label = "Whisper Chime" },
-    { key = "READY",     label = "Ready Check" },
-    { key = "RAID_WARNING", label = "Raid Warning" },
-    { key = "LEVEL_UP",     label = "Level Up" },
-    { key = "QUEST_DONE",   label = "Quest Complete" },
-    { key = "BELL",         label = "Auction Bell" },
-    { key = "NONE",         label = "Silent (Flash Only)" },
-}
-
--- =============================================================================
--- Gold & Label Helpers
--- =============================================================================
-local function FormatGoldInput(copper)
-    copper = math.floor(copper or 0)
-    if copper <= 0 then return "0g" end
-    local g = math.floor(copper / 10000)
-    local s = math.floor((copper % 10000) / 100)
-    local c = copper % 100
-    local parts = {}
-    if g > 0 then table.insert(parts, g .. "g") end
-    if s > 0 then table.insert(parts, s .. "s") end
-    if c > 0 then table.insert(parts, c .. "c") end
-    return table.concat(parts, " ")
-end
-
-local function ParseGoldInput(text, fallback)
-    if not text then return fallback or 0 end
-    local clean = string.lower(strtrim(text))
-    if clean == "" or clean == "0" or clean == "0c" or clean == "0g" then return 0 end
-
-    local g = tonumber(string.match(clean, "(%d+%.?%d*)%s*g")) or 0
-    local s = tonumber(string.match(clean, "(%d+)%s*s")) or 0
-    local c = tonumber(string.match(clean, "(%d+)%s*c")) or 0
-
-    if g > 0 or s > 0 or c > 0 then
-        return math.floor((g * 10000) + (s * 100) + c + 0.5)
-    end
-
-    local plain = tonumber(clean)
-    if plain and plain >= 0 then
-        return math.floor((plain * 10000) + 0.5)
-    end
-    return fallback or 0
-end
-
-local function GetLabelForKey(list, key, fallback)
-    for _, item in ipairs(list) do
-        if item.key == key then return item.label end
-    end
-    return fallback or tostring(key)
-end
 
 local function HideDropdowns()
     if dropdownMenu then dropdownMenu:Hide() end
@@ -181,73 +123,9 @@ end
 -- =============================================================================
 -- Refresh & Shared Dropdown Menu
 -- =============================================================================
-local function RefreshAddon()
-    if _G.EllesmereUI and _G.EllesmereUI.IsSearchPrebuild and _G.EllesmereUI.IsSearchPrebuild() then
-        return
-    end
-    if ns.Profiles and ns.Profiles.SyncCurrentProfileFromDB then
-        ns.Profiles.SyncCurrentProfileFromDB()
-    end
-    if ns.Tracker and ns.Tracker.RefreshSettings then
-        ns.Tracker:RefreshSettings()
-    end
-    if ns.MinimapButton and ns.MinimapButton.Refresh then
-        ns.MinimapButton:Refresh()
-    end
-    local histMod = ns.Modules["History"]
-    if histMod and histMod.RefreshTheme then
-        histMod:RefreshTheme()
-    end
-    local ffMod = ns.Modules["FarmFinder"]
-    if ffMod then
-        if ffMod.RefreshTheme then ffMod:RefreshTheme() end
-        if ffMod.RefreshList then ffMod:RefreshList() end
-    end
-end
-
 local function RefreshEUIPage(forceRebuild)
     if _G.EllesmereUI and _G.EllesmereUI.RefreshPage then
         _G.EllesmereUI:RefreshPage(forceRebuild and true or false)
-    end
-end
-
-local function OpenGoalColorPicker(swatchTex)
-    local c = ns.db.goalBarColor or { r = 0.0, g = 0.72, b = 0.95 }
-    local prevR, prevG, prevB = c.r or 0.0, c.g or 0.72, c.b or 0.95
-
-    local function ApplyColor(r, g, b)
-        ns.db.goalBarColor = { r = r, g = g, b = b }
-        if swatchTex then swatchTex:SetColorTexture(r, g, b, 1) end
-        RefreshAddon()
-    end
-
-    if ColorPickerFrame and ColorPickerFrame.SetupColorPickerAndShow then
-        ColorPickerFrame:SetupColorPickerAndShow({
-            r = prevR,
-            g = prevG,
-            b = prevB,
-            hasOpacity = false,
-            swatchFunc = function()
-                local r, g, b = ColorPickerFrame:GetColorRGB()
-                ApplyColor(r, g, b)
-            end,
-            cancelFunc = function()
-                ApplyColor(prevR, prevG, prevB)
-            end,
-        })
-    elseif ColorPickerFrame then
-        ColorPickerFrame.hasOpacity = false
-        ColorPickerFrame.previousValues = { prevR, prevG, prevB }
-        ColorPickerFrame.func = function()
-            local r, g, b = ColorPickerFrame:GetColorRGB()
-            ApplyColor(r, g, b)
-        end
-        ColorPickerFrame.cancelFunc = function(prev)
-            if prev then ApplyColor(prev[1], prev[2], prev[3]) end
-        end
-        ColorPickerFrame:SetColorRGB(prevR, prevG, prevB)
-        ColorPickerFrame:Hide()
-        ColorPickerFrame:Show()
     end
 end
 
@@ -285,89 +163,10 @@ local function ShowDropdownMenu(anchorBtn, items, selectedKey, onSelect, opts)
         dropdownMenu = m
     end
 
-    local width = math.max(170, math.floor((anchorBtn:GetWidth() or 170) + 0.5))
-    local rowH  = opts.isTexture and 24 or 22
-    local visH  = math.min(210, (#items * rowH) + 8)
     local ar, ag, ab = GetAccentRGB()
-    local euiFont = GetEUIFont()
-
-    dropdownMenu.ownerBtn = anchorBtn
-    dropdownMenu:SetSize(width, visH)
-    dropdownMenu.scrollChild:SetWidth(width - 28)
-
-    for i, item in ipairs(items) do
-        local rb = dropdownMenu.rows[i]
-        if not rb then
-            rb = CreateFrame("Button", nil, dropdownMenu.scrollChild)
-            local bg = rb:CreateTexture(nil, "BACKGROUND")
-            bg:SetPoint("TOPLEFT", 2, -2)
-            bg:SetPoint("BOTTOMRIGHT", -2, 2)
-            rb.bg = bg
-
-            local hl = rb:CreateTexture(nil, "HIGHLIGHT")
-            hl:SetAllPoints()
-            hl:SetColorTexture(1, 1, 1, 0.12)
-
-            local txt = rb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            txt:SetPoint("LEFT", 6, 0)
-            txt:SetPoint("RIGHT", -6, 0)
-            txt:SetJustifyH("LEFT")
-            txt:SetWordWrap(false)
-            rb.txt = txt
-
-            dropdownMenu.rows[i] = rb
-        end
-
-        rb:SetHeight(rowH)
-        rb:ClearAllPoints()
-        rb:SetPoint("TOPLEFT", 0, -((i - 1) * rowH))
-        rb:SetPoint("TOPRIGHT", 0, -((i - 1) * rowH))
-
-        local isSelected = (item.key == selectedKey)
-        if opts.isTexture and item.path then
-            rb.bg:SetTexture(item.path)
-            rb.bg:SetVertexColor(ar, ag, ab, isSelected and 0.65 or 0.35)
-            rb.bg:Show()
-        elseif isSelected then
-            rb.bg:SetColorTexture(ar, ag, ab, 0.22)
-            rb.bg:Show()
-        else
-            rb.bg:Hide()
-        end
-
-        if opts.isFont and item.path then
-            local ok = rb.txt:SetFont(item.path, 11, "")
-            rb.txt:SetText(item.label)
-            if not ok or (rb.txt:GetStringWidth() or 0) == 0 then
-                rb.txt:SetFont(euiFont, 11, "")
-                rb.txt:SetText(item.label)
-            end
-        else
-            rb.txt:SetFont(euiFont, 11, "")
-            rb.txt:SetText(item.label)
-        end
-
-        if isSelected then
-            rb.txt:SetTextColor(ar, ag, ab)
-        else
-            rb.txt:SetTextColor(0.92, 0.92, 0.92)
-        end
-
-        rb:SetScript("OnClick", function()
-            dropdownMenu:Hide()
-            if onSelect then onSelect(item) end
-        end)
-        rb:Show()
-    end
-
-    for i = #items + 1, #dropdownMenu.rows do
-        dropdownMenu.rows[i]:Hide()
-    end
-
-    dropdownMenu.scrollChild:SetHeight(math.max(#items * rowH, 1))
-    dropdownMenu:ClearAllPoints()
-    dropdownMenu:SetPoint("TOPLEFT", anchorBtn, "BOTTOMLEFT", 0, -2)
-    dropdownMenu:Show()
+    DROPDOWN_STYLE.font = GetEUIFont()
+    DROPDOWN_STYLE.red, DROPDOWN_STYLE.green, DROPDOWN_STYLE.blue = ar, ag, ab
+    Utils.ShowSettingsDropdown(dropdownMenu, anchorBtn, items, selectedKey, onSelect, opts, DROPDOWN_STYLE)
 end
 
 -- =============================================================================
@@ -730,7 +529,6 @@ end
 -- =============================================================================
 local function BuildPage(pageName, parent, yOffset)
     local isPrebuild = _G.EllesmereUI.IsSearchPrebuild and _G.EllesmereUI.IsSearchPrebuild()
-    local Utils = ns.Utils
     local G = CreateGridBuilder(parent, yOffset, isPrebuild)
 
     -- =========================================================================
@@ -742,7 +540,7 @@ local function BuildPage(pageName, parent, yOffset)
             function() return ns.db.farmTimer == true end,
             function(v)
                 ns.db.farmTimer = v
-                RefreshAddon()
+                Utils.NotifySettingsChanged()
                 Utils.ShowReloadPopup("Enabling or disabling Farm Tracker requires a UI reload to apply.")
             end)
 
@@ -753,7 +551,7 @@ local function BuildPage(pageName, parent, yOffset)
             function() return ns.db.useEUIGlobalFont ~= false end,
             function(v)
                 ns.db.useEUIGlobalFont = v
-                RefreshAddon()
+                Utils.NotifySettingsChanged()
                 RefreshEUIPage(true)
             end)
 
@@ -761,14 +559,11 @@ local function BuildPage(pageName, parent, yOffset)
         G:Dropdown("Individual Font Family",
             function() return useGlobalFont and "EUI Global Font" or (ns.db.timerFont or "Friz Quadrata TT") end,
             function(btn)
-                local items = {}
-                for _, fInfo in ipairs(Utils.GetAvailableFonts()) do
-                    table.insert(items, { key = fInfo.name, label = fInfo.name, path = fInfo.path })
-                end
+                local items = Utils.GetAvailableFonts()
                 ShowDropdownMenu(btn, items, ns.db.timerFont, function(sel)
                     ns.db.timerFont = sel.key
                     btn:SetDisplayText(sel.label)
-                    RefreshAddon()
+                    Utils.NotifySettingsChanged()
                 end, { isFont = true })
             end,
             useGlobalFont)
@@ -778,10 +573,9 @@ local function BuildPage(pageName, parent, yOffset)
             function(txt)
                 local val = tonumber(strtrim(txt or ""))
                 if not val then return ns.db.timerFontSize or 11 end
-                val = math.floor(val + 0.5)
-                if val < 6 then val = 6 elseif val > 72 then val = 72 end
+                val = Utils.Clamp(math.floor(val + 0.5), 6, 72)
                 ns.db.timerFontSize = val
-                RefreshAddon()
+                Utils.NotifySettingsChanged()
                 return val
             end, 68)
 
@@ -790,10 +584,9 @@ local function BuildPage(pageName, parent, yOffset)
             function(txt)
                 local val = tonumber(string.gsub(strtrim(txt or ""), "%%", ""))
                 if not val then return ns.db.timerWindowScale or 100 end
-                val = math.floor(val + 0.5)
-                if val < 30 then val = 30 elseif val > 300 then val = 300 end
+                val = Utils.Clamp(math.floor(val + 0.5), 30, 300)
                 ns.db.timerWindowScale = val
-                RefreshAddon()
+                Utils.NotifySettingsChanged()
                 return val
             end, 68)
 
@@ -804,7 +597,7 @@ local function BuildPage(pageName, parent, yOffset)
                 function(val)
                     val = math.floor((val * 20) + 0.5) / 20
                     ns.db.timerBgAlpha = val
-                    RefreshAddon()
+                    Utils.NotifySettingsChanged()
                 end,
                 function(v) return string.format("%d%%", math.floor(v * 100 + 0.5)) end)
 
@@ -812,7 +605,7 @@ local function BuildPage(pageName, parent, yOffset)
                 function() return ns.db.timerTheme == "classic" end,
                 function(v)
                     ns.db.timerTheme = v and "classic" or "dark"
-                    RefreshAddon()
+                    Utils.NotifySettingsChanged()
                 end)
         end
 
@@ -822,61 +615,61 @@ local function BuildPage(pageName, parent, yOffset)
             function() return ns.db.timerMinimap == true end,
             function(v)
                 ns.db.timerMinimap = v
-                RefreshAddon()
+                Utils.NotifySettingsChanged()
                 Utils.ShowReloadPopup("Toggling the Minimap Button requires a UI reload to apply.")
             end)
         G:Toggle("Lock Window Position & Size",
             function() return ns.db.timerLocked == true end,
-            function(v) ns.db.timerLocked = v; RefreshAddon() end)
+            function(v) ns.db.timerLocked = v; Utils.NotifySettingsChanged() end)
         G:Toggle("Compact Mode",
             function() return ns.db.compactMode == true end,
-            function(v) ns.db.compactMode = v; RefreshAddon() end)
+            function(v) ns.db.compactMode = v; Utils.NotifySettingsChanged() end)
         G:Toggle("Click-Through When Compact",
             function() return ns.db.compactClickThru == true end,
-            function(v) ns.db.compactClickThru = v; RefreshAddon() end)
+            function(v) ns.db.compactClickThru = v; Utils.NotifySettingsChanged() end)
 
         -- 3. TRACKER ROWS
         G:Section("TRACKER ROWS")
         G:Toggle("Net Session Profit",
             function() return ns.db.showTotalGold == true end,
-            function(v) ns.db.showTotalGold = v; RefreshAddon() end)
+            function(v) ns.db.showTotalGold = v; Utils.NotifySettingsChanged() end)
         G:Toggle("Session XP / Hr",
             function() return ns.db.showXpPerHour == true end,
-            function(v) ns.db.showXpPerHour = v; RefreshAddon() end)
+            function(v) ns.db.showXpPerHour = v; Utils.NotifySettingsChanged() end)
         G:Toggle("Time to Level",
             function() return ns.db.showTimeToLevel == true end,
-            function(v) ns.db.showTimeToLevel = v; RefreshAddon() end)
+            function(v) ns.db.showTimeToLevel = v; Utils.NotifySettingsChanged() end)
         G:Toggle("Show Free Bag Slots",
             function() return ns.db.showBagSpace == true end,
-            function(v) ns.db.showBagSpace = v; RefreshAddon() end)
+            function(v) ns.db.showBagSpace = v; Utils.NotifySettingsChanged() end)
 
         -- Dungeon Rows
         G:Section("DUNGEON ROWS")
         G:Toggle("Total Runs",
             function() return ns.db.showTotalRuns == true end,
-            function(v) ns.db.showTotalRuns = v; RefreshAddon() end)
+            function(v) ns.db.showTotalRuns = v; Utils.NotifySettingsChanged() end)
         G:Toggle("Runs / Hour",
             function() return ns.db.showRunsPerHour == true end,
-            function(v) ns.db.showRunsPerHour = v; RefreshAddon() end)
+            function(v) ns.db.showRunsPerHour = v; Utils.NotifySettingsChanged() end)
         G:Toggle("Fastest Run",
             function() return ns.db.showFastestRun == true end,
-            function(v) ns.db.showFastestRun = v; RefreshAddon() end)
+            function(v) ns.db.showFastestRun = v; Utils.NotifySettingsChanged() end)
         G:Toggle("Hourly Lockout Warning",
             function() return ns.db.showLockoutWarning == true end,
-            function(v) ns.db.showLockoutWarning = v; RefreshAddon() end)
+            function(v) ns.db.showLockoutWarning = v; Utils.NotifySettingsChanged() end)
 
         -- 4. SESSION GOLD GOAL BAR
         G:Section("SESSION GOLD GOAL BAR")
         G:Toggle("Show Session Gold Goal Bar",
             function() return ns.db.showGoalBar == true end,
-            function(v) ns.db.showGoalBar = v; RefreshAddon() end)
+            function(v) ns.db.showGoalBar = v; Utils.NotifySettingsChanged() end)
 
         G:EditBox("Session Gold Goal (e.g. 100g)",
-            function() return FormatGoldInput(ns.db.sessionGoalCopper) end,
+            function() return Utils.FormatGoldInput(ns.db.sessionGoalCopper) end,
             function(txt)
-                ns.db.sessionGoalCopper = ParseGoldInput(txt, ns.db.sessionGoalCopper)
-                RefreshAddon()
-                return FormatGoldInput(ns.db.sessionGoalCopper)
+                ns.db.sessionGoalCopper = Utils.ParseGoldInput(txt, ns.db.sessionGoalCopper)
+                Utils.NotifySettingsChanged()
+                return Utils.FormatGoldInput(ns.db.sessionGoalCopper)
             end, 96)
 
         local useEUIBar = (ns.db.useEUIGlobalBar ~= false) and mod:IsSkinActive()
@@ -884,7 +677,7 @@ local function BuildPage(pageName, parent, yOffset)
             function() return ns.db.useEUIGlobalBar ~= false end,
             function(v)
                 ns.db.useEUIGlobalBar = v
-                RefreshAddon()
+                Utils.NotifySettingsChanged()
                 RefreshEUIPage(true)
             end,
             not mod:IsSkinActive())
@@ -893,25 +686,28 @@ local function BuildPage(pageName, parent, yOffset)
             function() return ns.db.goalBarColorMode == "completion" end,
             function(v)
                 ns.db.goalBarColorMode = v and "completion" or "solid"
-                RefreshAddon()
+                Utils.NotifySettingsChanged()
             end)
 
         G:ColorSwatch("Solid Bar Color",
             function() return ns.db.goalBarColor end,
-            function(tex) OpenGoalColorPicker(tex) end,
+            function(tex)
+                Utils.OpenColorPicker(ns.db.goalBarColor, function(r, g, b)
+                    ns.db.goalBarColor = { r = r, g = g, b = b }
+                    tex:SetColorTexture(r, g, b, 1)
+                    Utils.NotifySettingsChanged()
+                end)
+            end,
             useEUIBar)
 
         G:Dropdown("Bar Texture",
             function() return useEUIBar and "EUI Global Bar" or (ns.db.goalBarTexture or "Blizzard") end,
             function(btn)
-                local items = {}
-                for _, tInfo in ipairs(Utils.GetAvailableBarTextures()) do
-                    table.insert(items, { key = tInfo.name, label = tInfo.name, path = tInfo.path })
-                end
+                local items = Utils.GetAvailableBarTextures()
                 ShowDropdownMenu(btn, items, ns.db.goalBarTexture, function(sel)
                     ns.db.goalBarTexture = sel.key
                     btn:SetDisplayText(sel.label)
-                    RefreshAddon()
+                    Utils.NotifySettingsChanged()
                 end, { isTexture = true })
             end,
             useEUIBar)
@@ -919,34 +715,44 @@ local function BuildPage(pageName, parent, yOffset)
         -- 5. LOOT, AH & ALERTS
         G:Section("LOOT, AH & ALERTS")
         G:Dropdown("AH Price Source",
-            function() return GetLabelForKey(AH_SOURCES, ns.db.ahPriceSource or "AUTO", "Auto (TSM / Auc)") end,
+            function() return Utils.GetLabelForKey(Utils.AH_SOURCES, ns.db.ahPriceSource or "AUTO", "Auto (TSM / Auc)") end,
             function(btn)
-                ShowDropdownMenu(btn, AH_SOURCES, ns.db.ahPriceSource or "AUTO", function(sel)
+                ShowDropdownMenu(btn, Utils.AH_SOURCES, ns.db.ahPriceSource or "AUTO", function(sel)
                     ns.db.ahPriceSource = sel.key
                     btn:SetDisplayText(sel.label)
-                    RefreshAddon()
+                    Utils.NotifySettingsChanged(false, true)
+                end)
+            end)
+
+        G:Dropdown("Disenchant Value (BoP/BoE)",
+            function() return Utils.GetLabelForKey(Utils.DE_MODES, ns.db.deValueMode or "AUTO", Utils.DE_MODES[1].label) end,
+            function(btn)
+                ShowDropdownMenu(btn, Utils.DE_MODES, ns.db.deValueMode or "AUTO", function(sel)
+                    ns.db.deValueMode = sel.key
+                    btn:SetDisplayText(sel.label)
+                    Utils.NotifySettingsChanged(false, true)
                 end)
             end)
 
         G:Toggle("Enable High-Value Drop Alerts",
             function() return ns.db.dropAlertEnabled == true end,
-            function(v) ns.db.dropAlertEnabled = v; RefreshAddon() end)
+            function(v) ns.db.dropAlertEnabled = v; Utils.NotifySettingsChanged() end)
 
         G:EditBox("Drop Alert Threshold",
-            function() return FormatGoldInput(ns.db.dropAlertThreshold) end,
+            function() return Utils.FormatGoldInput(ns.db.dropAlertThreshold) end,
             function(txt)
-                ns.db.dropAlertThreshold = ParseGoldInput(txt, ns.db.dropAlertThreshold)
-                RefreshAddon()
-                return FormatGoldInput(ns.db.dropAlertThreshold)
+                ns.db.dropAlertThreshold = Utils.ParseGoldInput(txt, ns.db.dropAlertThreshold)
+                Utils.NotifySettingsChanged()
+                return Utils.FormatGoldInput(ns.db.dropAlertThreshold)
             end, 96)
 
         G:Dropdown("Alert Sound",
-            function() return GetLabelForKey(ALERT_SOUNDS, ns.db.dropAlertSound or "COIN", "Coins") end,
+            function() return Utils.GetLabelForKey(Utils.ALERT_SOUNDS, ns.db.dropAlertSound or "COIN", "Coins") end,
             function(btn)
-                ShowDropdownMenu(btn, ALERT_SOUNDS, ns.db.dropAlertSound or "COIN", function(sel)
+                ShowDropdownMenu(btn, Utils.ALERT_SOUNDS, ns.db.dropAlertSound or "COIN", function(sel)
                     ns.db.dropAlertSound = sel.key
                     btn:SetDisplayText(sel.label)
-                    RefreshAddon()
+                    Utils.NotifySettingsChanged()
                     if Utils.PlayDropAlertSound then Utils.PlayDropAlertSound() end
                 end)
             end)
@@ -961,47 +767,29 @@ local function BuildPage(pageName, parent, yOffset)
         G:Section("AUTOMATION")
         G:Toggle("Auto-Start in Dungeon",
             function() return ns.db.timerAutoStart == true end,
-            function(v) ns.db.timerAutoStart = v; RefreshAddon() end)
+            function(v) ns.db.timerAutoStart = v; Utils.NotifySettingsChanged() end)
         G:Toggle("Auto-Pause When AFK",
             function() return ns.db.autoPauseAFK == true end,
-            function(v) ns.db.autoPauseAFK = v; RefreshAddon() end)
+            function(v) ns.db.autoPauseAFK = v; Utils.NotifySettingsChanged() end)
         G:Toggle("Auto-Pause in Cities / Rested",
             function() return ns.db.autoPauseCity == true end,
-            function(v) ns.db.autoPauseCity = v; RefreshAddon() end)
+            function(v) ns.db.autoPauseCity = v; Utils.NotifySettingsChanged() end)
         G:Toggle("Auto-Resume After Pause",
             function() return ns.db.autoResume == true end,
-            function(v) ns.db.autoResume = v; RefreshAddon() end)
+            function(v) ns.db.autoResume = v; Utils.NotifySettingsChanged() end)
         G:Toggle("Auto-Resume in Combat",
             function() return ns.db.autoResumeCombat == true end,
-            function(v) ns.db.autoResumeCombat = v; RefreshAddon() end)
+            function(v) ns.db.autoResumeCombat = v; Utils.NotifySettingsChanged() end)
 
         -- 7. GLOBAL BLOCKLIST
-        local bl = ns.db.globalBlacklist or {}
-        local items = {}
-        for k, v in pairs(bl) do
-            if v then
-                local id = tonumber(k)
-                if id then
-                    local name, link, _, _, _, _, _, _, _, icon = Utils.SafeGetItemInfo(id)
-                    table.insert(items, {
-                        key  = k,
-                        id   = id,
-                        name = name or ("Item #" .. id),
-                        link = link,
-                        icon = icon,
-                    })
-                end
-            end
-        end
-        table.sort(items, function(a, b) return string.lower(a.name) < string.lower(b.name) end)
-
+        local items = Utils.GetSortedBlacklistItems()
         G:Section(string.format("GLOBAL BLOCKLIST (%d ITEMS)", #items))
         G:ActionButton("Remove All Blocked Items", "|cffff6666Clear Blocklist|r", function()
             ns.db.globalBlacklist = {}
             if ns.Tracker and ns.Tracker.OnLootBlacklistChanged then
                 ns.Tracker:OnLootBlacklistChanged()
             end
-            RefreshAddon()
+            Utils.NotifySettingsChanged()
             RefreshEUIPage(true)
         end)
 
@@ -1050,22 +838,17 @@ local function BuildPage(pageName, parent, yOffset)
                 delBtn:SetNormalFontObject("GameFontNormal")
                 delBtn:SetText("|cffff5555X|r")
                 delBtn:SetScript("OnClick", function()
-                    if ns.db.globalBlacklist then
-                        ns.db.globalBlacklist[info.key] = nil
-                        ns.db.globalBlacklist[info.id] = nil
-                        ns.db.globalBlacklist[tostring(info.id)] = nil
-                    end
+                    Utils.RemoveBlacklistItem(info.key, info.id)
                     if ns.Tracker and ns.Tracker.OnLootBlacklistChanged then
                         ns.Tracker:OnLootBlacklistChanged()
                     end
-                    RefreshAddon()
+                    Utils.NotifySettingsChanged()
                     RefreshEUIPage(true)
                 end)
 
                 row:EnableMouse(true)
                 row:SetScript("OnEnter", function(self)
-                    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                    if info.link then GameTooltip:SetHyperlink(info.link) else GameTooltip:SetItemByID(info.id) end
+                    Utils.SetItemTooltip(self, info.id, info.link)
                     GameTooltip:Show()
                 end)
                 row:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1114,7 +897,7 @@ local function BuildPage(pageName, parent, yOffset)
                 newBox:SetText("")
                 newBox:ClearFocus()
                 ns:Print("Created & applied profile: |cff00ccff" .. created .. "|r.")
-                ns.Profiles.NotifyAllUI()
+                Utils.NotifySettingsChanged(true)
                 RefreshEUIPage(true)
             end)
             Utils.SkinButton(createBtn)
@@ -1133,7 +916,7 @@ local function BuildPage(pageName, parent, yOffset)
                     return
                 end
                 ns:Print("Deleted profile |cffffaa00" .. tostring(cur) .. "|r; reverted to Default.")
-                ns.Profiles.NotifyAllUI()
+                Utils.NotifySettingsChanged(true)
                 RefreshEUIPage(true)
             end)
             Utils.SkinButton(delBtn)
@@ -1147,7 +930,7 @@ local function BuildPage(pageName, parent, yOffset)
                 function()
                     if ns.Profiles and ns.Profiles.ApplyProfile then
                         ns.Profiles.ApplyProfile(profName)
-                        ns.Profiles.NotifyAllUI()
+                        Utils.NotifySettingsChanged(true)
                         RefreshEUIPage(true)
                     end
                 end)
@@ -1201,7 +984,7 @@ function mod:OnInit()
                         for k, v in pairs(ns.Defaults) do
                             ns.db[k] = (type(v) == "table") and CopyTable(v) or v
                         end
-                        RefreshAddon()
+                        Utils.NotifySettingsChanged(false, true)
                         RefreshEUIPage(true)
                         ns:Print("Farm Tracker settings reset to defaults.")
                     end,
@@ -1216,7 +999,7 @@ function mod:OnInit()
             SkinAllRegisteredTargets(S)
             if S.OnLooksChanged then
                 S.OnLooksChanged(function()
-                    RefreshAddon()
+                    Utils.NotifySettingsChanged()
                     mod:InvalidateConfigCache()
                 end)
             end

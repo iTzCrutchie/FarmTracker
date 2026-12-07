@@ -1,96 +1,22 @@
 local _, ns = ...
 
+local Utils = ns.Utils
 local mod = ns:RegisterModule("Options", {})
 
 local optFrame     = nil
 local scrollChild  = nil
 local controls     = {}
 local dropdownMenu = nil
-
-local AH_SOURCES = {
-    { key = "AUTO",        label = "Auto (TSM / Auc)" },
-    { key = "TSM_MIN",     label = "TSM: Min Buyout" },
-    { key = "TSM_MARKET",  label = "TSM: Market" },
-    { key = "TSM_HIST",    label = "TSM: Historical" },
-    { key = "AUCTIONATOR", label = "Auctionator" },
-    { key = "VENDOR",      label = "Vendor Only" },
+local DROPDOWN_STYLE = {
+    rowHeight = 20, maxHeight = 190, padding = 10,
+    highlightAlpha = 0.25, selectionAlpha = 0.25,
+    red = 0, green = 0.55, blue = 0.85,
+    previewRed = 0.25, previewGreen = 0.55, previewBlue = 0.85,
+    font = "Fonts\\FRIZQT__.TTF",
 }
-
-local ALERT_SOUNDS = {
-    { key = "COIN",      label = "Loot Coins" },
-    { key = "PING",      label = "Map Ping" },
-    { key = "WHISPER",   label = "Whisper Chime" },
-    { key = "READY",     label = "Ready Check" },
-    { key = "RAID_WARNING", label = "Raid Warning" },
-    { key = "LEVEL_UP",     label = "Level Up" },
-    { key = "QUEST_DONE",   label = "Quest Complete" },
-    { key = "BELL",         label = "Auction Bell" },
-    { key = "NONE",         label = "Silent (Flash Only)" },
-}
-
-local function FormatGoldInput(copper)
-    copper = math.floor(copper or 0)
-    if copper <= 0 then return "0g" end
-    local g = math.floor(copper / 10000)
-    local s = math.floor((copper % 10000) / 100)
-    local c = copper % 100
-    local parts = {}
-    if g > 0 then table.insert(parts, g .. "g") end
-    if s > 0 then table.insert(parts, s .. "s") end
-    if c > 0 then table.insert(parts, c .. "c") end
-    return table.concat(parts, " ")
-end
-
-local function ParseGoldInput(text, fallback)
-    if not text then return fallback or 0 end
-    local clean = string.lower(strtrim(text))
-    if clean == "" or clean == "0" or clean == "0c" or clean == "0g" then return 0 end
-
-    local g = tonumber(string.match(clean, "(%d+%.?%d*)%s*g")) or 0
-    local s = tonumber(string.match(clean, "(%d+)%s*s")) or 0
-    local c = tonumber(string.match(clean, "(%d+)%s*c")) or 0
-
-    if g > 0 or s > 0 or c > 0 then
-        return math.floor((g * 10000) + (s * 100) + c + 0.5)
-    end
-
-    local plain = tonumber(clean)
-    if plain and plain >= 0 then
-        return math.floor((plain * 10000) + 0.5)
-    end
-    return fallback or 0
-end
-
-local function GetLabelForKey(list, key, fallback)
-    for _, item in ipairs(list) do
-        if item.key == key then return item.label end
-    end
-    return fallback or tostring(key)
-end
 
 local function HideDropdowns()
     if dropdownMenu then dropdownMenu:Hide() end
-end
-
-local function NotifyRefresh()
-    if ns.Profiles and ns.Profiles.SyncCurrentProfileFromDB then
-        ns.Profiles.SyncCurrentProfileFromDB()
-    end
-    if ns.Tracker and ns.Tracker.RefreshSettings then
-        ns.Tracker:RefreshSettings()
-    end
-    if ns.MinimapButton and ns.MinimapButton.Refresh then
-        ns.MinimapButton:Refresh()
-    end
-    local histMod = ns.Modules["History"]
-    if histMod and histMod.RefreshTheme then
-        histMod:RefreshTheme()
-    end
-    local ffMod = ns.Modules["FarmFinder"]
-    if ffMod then
-        if ffMod.RefreshTheme then ffMod:RefreshTheme() end
-        if ffMod.RefreshList then ffMod:RefreshList() end
-    end
 end
 
 local function ShowDropdown(anchorBtn, items, selectedKey, onSelect, opts)
@@ -120,122 +46,7 @@ local function ShowDropdown(anchorBtn, items, selectedKey, onSelect, opts)
     end
 
     ns.Utils.ApplyBackdropTheme(dropdownMenu, true, false)
-    local width = math.max(170, math.floor((anchorBtn:GetWidth() or 170) + 0.5))
-    local rowH  = opts.isTexture and 22 or 20
-    local visH  = math.min(190, (#items * rowH) + 10)
-
-    dropdownMenu.ownerBtn = anchorBtn
-    dropdownMenu:SetSize(width, visH)
-    dropdownMenu.scrollChild:SetWidth(width - 28)
-
-    for i, item in ipairs(items) do
-        local rb = dropdownMenu.rows[i]
-        if not rb then
-            rb = CreateFrame("Button", nil, dropdownMenu.scrollChild)
-            local bg = rb:CreateTexture(nil, "BACKGROUND")
-            bg:SetPoint("TOPLEFT", 2, -2)
-            bg:SetPoint("BOTTOMRIGHT", -2, 2)
-            rb.bg = bg
-
-            local hl = rb:CreateTexture(nil, "HIGHLIGHT")
-            hl:SetAllPoints()
-            hl:SetColorTexture(0.2, 0.5, 0.8, 0.25)
-
-            local txt = rb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            txt:SetPoint("LEFT", 6, 0)
-            txt:SetPoint("RIGHT", -6, 0)
-            txt:SetJustifyH("LEFT")
-            txt:SetWordWrap(false)
-            rb.txt = txt
-            dropdownMenu.rows[i] = rb
-        end
-
-        rb:SetHeight(rowH)
-        rb:ClearAllPoints()
-        rb:SetPoint("TOPLEFT", 0, -((i - 1) * rowH))
-        rb:SetPoint("TOPRIGHT", 0, -((i - 1) * rowH))
-
-        local isSelected = (item.key == selectedKey)
-        if opts.isTexture and item.path then
-            rb.bg:SetTexture(item.path)
-            rb.bg:SetVertexColor(0.25, 0.55, 0.85, isSelected and 0.65 or 0.35)
-            rb.bg:Show()
-        elseif isSelected then
-            rb.bg:SetColorTexture(0.0, 0.55, 0.85, 0.25)
-            rb.bg:Show()
-        else
-            rb.bg:Hide()
-        end
-
-        if opts.isFont and item.path then
-            local ok = rb.txt:SetFont(item.path, 11, "")
-            rb.txt:SetText(item.label)
-            if not ok or (rb.txt:GetStringWidth() or 0) == 0 then
-                rb.txt:SetFont("Fonts\\FRIZQT__.TTF", 11, "")
-                rb.txt:SetText(item.label)
-            end
-        else
-            rb.txt:SetFont("Fonts\\FRIZQT__.TTF", 11, "")
-            rb.txt:SetText(isSelected and ("|cff00ccff" .. item.label .. "|r") or item.label)
-        end
-
-        rb:SetScript("OnClick", function()
-            dropdownMenu:Hide()
-            if onSelect then onSelect(item) end
-        end)
-        rb:Show()
-    end
-
-    for i = #items + 1, #dropdownMenu.rows do
-        dropdownMenu.rows[i]:Hide()
-    end
-
-    dropdownMenu.scrollChild:SetHeight(math.max(#items * rowH, 1))
-    dropdownMenu:ClearAllPoints()
-    dropdownMenu:SetPoint("TOPLEFT", anchorBtn, "BOTTOMLEFT", 0, -2)
-    dropdownMenu:Show()
-end
-
-local function OpenGoalColorPicker()
-    local c = ns.db.goalBarColor or { r = 0.0, g = 0.72, b = 0.95 }
-    local prevR, prevG, prevB = c.r or 0.0, c.g or 0.72, c.b or 0.95
-
-    local function ApplyColor(r, g, b)
-        ns.db.goalBarColor = { r = r, g = g, b = b }
-        if controls.goalColorSwatch then
-            controls.goalColorSwatch.tex:SetColorTexture(r, g, b, 1)
-        end
-        NotifyRefresh()
-    end
-
-    if ColorPickerFrame and ColorPickerFrame.SetupColorPickerAndShow then
-        ColorPickerFrame:SetupColorPickerAndShow({
-            r = prevR,
-            g = prevG,
-            b = prevB,
-            hasOpacity = false,
-            swatchFunc = function()
-                local r, g, b = ColorPickerFrame:GetColorRGB()
-                ApplyColor(r, g, b)
-            end,
-            cancelFunc = function()
-                ApplyColor(prevR, prevG, prevB)
-            end,
-        })
-    elseif ColorPickerFrame then
-        ColorPickerFrame.hasOpacity = false
-        ColorPickerFrame.previousValues = { prevR, prevG, prevB }
-        ColorPickerFrame.func = function()
-            local r, g, b = ColorPickerFrame:GetColorRGB()
-            ApplyColor(r, g, b)
-        end
-        ColorPickerFrame.cancelFunc = function(prev)
-            if prev then ApplyColor(prev[1], prev[2], prev[3]) end
-        end
-        ColorPickerFrame:SetColorRGB(prevR, prevG, prevB)
-        ColorPickerFrame:Hide()
-        ColorPickerFrame:Show()
-    end
+    Utils.ShowSettingsDropdown(dropdownMenu, anchorBtn, items, selectedKey, onSelect, opts, DROPDOWN_STYLE)
 end
 
 local function RefreshProfileBar()
@@ -256,25 +67,7 @@ local function RefreshBlocklistUI()
     local container = controls.blkContainer
     if not container then return end
 
-    local bl = ns.db.globalBlacklist or {}
-    local items = {}
-
-    for k, v in pairs(bl) do
-        if v then
-            local id = tonumber(k)
-            if id then
-                local name, link, _, _, _, _, _, _, _, icon = ns.Utils.SafeGetItemInfo(id)
-                table.insert(items, {
-                    key  = k,
-                    id   = id,
-                    name = name or ("Item #" .. id),
-                    link = link,
-                    icon = icon,
-                })
-            end
-        end
-    end
-    table.sort(items, function(a, b) return string.lower(a.name) < string.lower(b.name) end)
+    local items = Utils.GetSortedBlacklistItems()
 
     if controls.blkHeader then
         controls.blkHeader:SetText(string.format("|cff00ccffGlobal Blocklist|r |cffaaaaaa(%d items)|r", #items))
@@ -328,8 +121,7 @@ local function RefreshBlocklistUI()
             row:EnableMouse(true)
             row:SetScript("OnEnter", function(self)
                 if not self.itemID then return end
-                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                if self.itemLink then GameTooltip:SetHyperlink(self.itemLink) else GameTooltip:SetItemByID(self.itemID) end
+                Utils.SetItemTooltip(self, self.itemID, self.itemLink)
                 GameTooltip:Show()
             end)
             row:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -346,16 +138,11 @@ local function RefreshBlocklistUI()
         row.txt:SetText(info.link or info.name)
 
         row.delBtn:SetScript("OnClick", function()
-            if ns.db.globalBlacklist then
-                ns.db.globalBlacklist[info.key] = nil
-                ns.db.globalBlacklist[info.id] = nil
-                ns.db.globalBlacklist[tostring(info.id)] = nil
-            end
+            Utils.RemoveBlacklistItem(info.key, info.id)
             if ns.Tracker and ns.Tracker.OnLootBlacklistChanged then
                 ns.Tracker:OnLootBlacklistChanged()
             end
-            NotifyRefresh()
-            RefreshBlocklistUI()
+            Utils.NotifySettingsChanged()
         end)
         row:Show()
     end
@@ -405,7 +192,7 @@ local function CreateOptionsUI()
     local pBar = CreateFrame("Frame", nil, f, "BackdropTemplate")
     pBar:SetPoint("TOPLEFT", 12, -34)
     pBar:SetPoint("TOPRIGHT", -12, -34)
-    pBar:SetHeight(64)
+    pBar:SetHeight(72)
     pBar:SetBackdrop({
         bgFile   = "Interface\\Buttons\\WHITE8x8",
         edgeFile = "Interface\\Buttons\\WHITE8x8",
@@ -433,7 +220,7 @@ local function CreateOptionsUI()
         for _, n in ipairs(names) do table.insert(items, { key = n, label = n }) end
         ShowDropdown(self, items, ns.Profiles.GetActiveProfileName(), function(sel)
             ns.Profiles.ApplyProfile(sel.key)
-            ns.Profiles.NotifyAllUI()
+            Utils.NotifySettingsChanged(true)
         end)
     end)
     pBar.selectBtn = selectBtn
@@ -451,13 +238,13 @@ local function CreateOptionsUI()
             return
         end
         ns:Print("Deleted profile |cffffaa00" .. tostring(cur) .. "|r; reverted to Default.")
-        ns.Profiles.NotifyAllUI()
+        Utils.NotifySettingsChanged(true)
     end)
     pBar.delBtn = delBtn
 
     local newBox = CreateFrame("EditBox", "FarmTrackerNewProfileBox", pBar, "InputBoxTemplate")
-    newBox:SetSize(240, 18)
-    newBox:SetPoint("TOPLEFT", 12, -44)
+    newBox:SetSize(236, 18)
+    newBox:SetPoint("TOPLEFT", 16, -46)
     newBox:SetAutoFocus(false)
     newBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     pBar.newBox = newBox
@@ -476,13 +263,13 @@ local function CreateOptionsUI()
         newBox:SetText("")
         newBox:ClearFocus()
         ns:Print("Created & applied profile: |cff00ccff" .. created .. "|r.")
-        ns.Profiles.NotifyAllUI()
+        Utils.NotifySettingsChanged(true)
     end)
     pBar.createBtn = createBtn
 
     -- Single Scrollable 2-Column Content Frame
     local sf = CreateFrame("ScrollFrame", "FarmTrackerOptMainScroll", f, "UIPanelScrollFrameTemplate")
-    sf:SetPoint("TOPLEFT", 12, -104)
+    sf:SetPoint("TOPLEFT", 12, -112)
     sf:SetPoint("BOTTOMRIGHT", -32, 42)
 
     local sc = CreateFrame("Frame", nil, sf)
@@ -516,7 +303,7 @@ local function CreateOptionsUI()
         txt:SetText(label)
         cb:SetScript("OnClick", function(self)
             ns.db[key] = self:GetChecked() and true or false
-            NotifyRefresh()
+            Utils.NotifySettingsChanged()
             if onToggle then onToggle(ns.db[key]) end
         end)
         controls.checks[key] = cb
@@ -530,14 +317,14 @@ local function CreateOptionsUI()
     darkBtn:SetSize(110, 20)
     darkBtn:SetPoint("TOPLEFT", col1X, y)
     darkBtn:SetNormalFontObject("GameFontHighlightSmall")
-    darkBtn:SetScript("OnClick", function() ns.db.timerTheme = "dark"; NotifyRefresh(); mod:RefreshUI() end)
+    darkBtn:SetScript("OnClick", function() ns.db.timerTheme = "dark"; Utils.NotifySettingsChanged(); mod:RefreshUI() end)
     controls.darkBtn = darkBtn
 
     local classicBtn = CreateFrame("Button", nil, sc, "UIPanelButtonTemplate")
     classicBtn:SetSize(110, 20)
     classicBtn:SetPoint("LEFT", darkBtn, "RIGHT", 6, 0)
     classicBtn:SetNormalFontObject("GameFontHighlightSmall")
-    classicBtn:SetScript("OnClick", function() ns.db.timerTheme = "classic"; NotifyRefresh(); mod:RefreshUI() end)
+    classicBtn:SetScript("OnClick", function() ns.db.timerTheme = "classic"; Utils.NotifySettingsChanged(); mod:RefreshUI() end)
     controls.classicBtn = classicBtn
 
     local fontBtn = CreateFrame("Button", nil, sc, "UIPanelButtonTemplate")
@@ -545,14 +332,11 @@ local function CreateOptionsUI()
     fontBtn:SetPoint("TOPLEFT", col2X, y)
     fontBtn:SetNormalFontObject("GameFontHighlightSmall")
     fontBtn:SetScript("OnClick", function(self)
-        local items = {}
-        for _, fInfo in ipairs(ns.Utils.GetAvailableFonts()) do
-            table.insert(items, { key = fInfo.name, label = fInfo.name, path = fInfo.path })
-        end
+        local items = Utils.GetAvailableFonts()
         ShowDropdown(self, items, ns.db.timerFont, function(sel)
             ns.db.timerFont = sel.key
             self:SetText(sel.label)
-            NotifyRefresh()
+            Utils.NotifySettingsChanged()
         end, { isFont = true })
     end)
     controls.fontBtn = fontBtn
@@ -570,7 +354,7 @@ local function CreateOptionsUI()
         if _G[self:GetName() .. "Text"] then
             _G[self:GetName() .. "Text"]:SetText(string.format("Opacity: %d%%", math.floor(val * 100 + 0.5)))
         end
-        NotifyRefresh()
+        Utils.NotifySettingsChanged()
     end)
     if _G[alphaSlider:GetName() .. "Low"] then _G[alphaSlider:GetName() .. "Low"]:SetText("10%") end
     if _G[alphaSlider:GetName() .. "High"] then _G[alphaSlider:GetName() .. "High"]:SetText("100%") end
@@ -588,11 +372,10 @@ local function CreateOptionsUI()
     local function CommitFS(self)
         local val = tonumber(strtrim(self:GetText() or ""))
         if not val then self:SetText(tostring(ns.db.timerFontSize or 11)); return end
-        val = math.floor(val + 0.5)
-        if val < 6 then val = 6 elseif val > 72 then val = 72 end
+        val = Utils.Clamp(math.floor(val + 0.5), 6, 72)
         ns.db.timerFontSize = val
         self:SetText(tostring(val))
-        NotifyRefresh()
+        Utils.NotifySettingsChanged()
     end
     fSizeBox:SetScript("OnEnterPressed", function(self) CommitFS(self); self:ClearFocus() end)
     fSizeBox:SetScript("OnEscapePressed", function(self) self:SetText(tostring(ns.db.timerFontSize or 11)); self:ClearFocus() end)
@@ -611,11 +394,10 @@ local function CreateOptionsUI()
     local function CommitWS(self)
         local val = tonumber(string.gsub(strtrim(self:GetText() or ""), "%%", ""))
         if not val then self:SetText(tostring(ns.db.timerWindowScale or 100)); return end
-        val = math.floor(val + 0.5)
-        if val < 30 then val = 30 elseif val > 300 then val = 300 end
+        val = Utils.Clamp(math.floor(val + 0.5), 30, 300)
         ns.db.timerWindowScale = val
         self:SetText(tostring(val))
-        NotifyRefresh()
+        Utils.NotifySettingsChanged()
     end
     wScaleBox:SetScript("OnEnterPressed", function(self) CommitWS(self); self:ClearFocus() end)
     wScaleBox:SetScript("OnEscapePressed", function(self) self:SetText(tostring(ns.db.timerWindowScale or 100)); self:ClearFocus() end)
@@ -657,12 +439,12 @@ local function CreateOptionsUI()
     goalBox:SetAutoFocus(false)
     goalBox:SetJustifyH("CENTER")
     local function CommitGoal(self)
-        ns.db.sessionGoalCopper = ParseGoldInput(self:GetText(), ns.db.sessionGoalCopper)
-        self:SetText(FormatGoldInput(ns.db.sessionGoalCopper))
-        NotifyRefresh()
+        ns.db.sessionGoalCopper = Utils.ParseGoldInput(self:GetText(), ns.db.sessionGoalCopper)
+        self:SetText(Utils.FormatGoldInput(ns.db.sessionGoalCopper))
+        Utils.NotifySettingsChanged()
     end
     goalBox:SetScript("OnEnterPressed", function(self) CommitGoal(self); self:ClearFocus() end)
-    goalBox:SetScript("OnEscapePressed", function(self) self:SetText(FormatGoldInput(ns.db.sessionGoalCopper)); self:ClearFocus() end)
+    goalBox:SetScript("OnEscapePressed", function(self) self:SetText(Utils.FormatGoldInput(ns.db.sessionGoalCopper)); self:ClearFocus() end)
     goalBox:SetScript("OnEditFocusLost", CommitGoal)
     controls.goalBox = goalBox
     y = y - 26
@@ -674,7 +456,7 @@ local function CreateOptionsUI()
     compBtn:SetScript("OnClick", function()
         ns.db.goalBarColorMode = (ns.db.goalBarColorMode == "completion") and "solid" or "completion"
         mod:RefreshUI()
-        NotifyRefresh()
+        Utils.NotifySettingsChanged()
     end)
     controls.compBtn = compBtn
 
@@ -687,7 +469,13 @@ local function CreateOptionsUI()
     swTex:SetPoint("TOPLEFT", 1, -1)
     swTex:SetPoint("BOTTOMRIGHT", -1, 1)
     swatch.tex = swTex
-    swatch:SetScript("OnClick", OpenGoalColorPicker)
+    swatch:SetScript("OnClick", function()
+        Utils.OpenColorPicker(ns.db.goalBarColor, function(r, g, b)
+            ns.db.goalBarColor = { r = r, g = g, b = b }
+            swatch.tex:SetColorTexture(r, g, b, 1)
+            Utils.NotifySettingsChanged()
+        end)
+    end)
     controls.goalColorSwatch = swatch
 
     local texBtn = CreateFrame("Button", nil, sc, "UIPanelButtonTemplate")
@@ -695,14 +483,11 @@ local function CreateOptionsUI()
     texBtn:SetPoint("TOPLEFT", col2X, y)
     texBtn:SetNormalFontObject("GameFontHighlightSmall")
     texBtn:SetScript("OnClick", function(self)
-        local items = {}
-        for _, tInfo in ipairs(ns.Utils.GetAvailableBarTextures()) do
-            table.insert(items, { key = tInfo.name, label = tInfo.name, path = tInfo.path })
-        end
+        local items = Utils.GetAvailableBarTextures()
         ShowDropdown(self, items, ns.db.goalBarTexture, function(sel)
             ns.db.goalBarTexture = sel.key
             self:SetText("Texture: " .. sel.label)
-            NotifyRefresh()
+            Utils.NotifySettingsChanged()
         end, { isTexture = true })
     end)
     controls.texBtn = texBtn
@@ -716,10 +501,10 @@ local function CreateOptionsUI()
     ahBtn:SetPoint("TOPLEFT", col1X, y)
     ahBtn:SetNormalFontObject("GameFontHighlightSmall")
     ahBtn:SetScript("OnClick", function(self)
-        ShowDropdown(self, AH_SOURCES, ns.db.ahPriceSource or "AUTO", function(sel)
+        ShowDropdown(self, Utils.AH_SOURCES, ns.db.ahPriceSource or "AUTO", function(sel)
             ns.db.ahPriceSource = sel.key
             self:SetText("AH: " .. sel.label)
-            NotifyRefresh()
+            Utils.NotifySettingsChanged(false, true)
         end)
     end)
     controls.ahBtn = ahBtn
@@ -729,14 +514,32 @@ local function CreateOptionsUI()
     sndBtn:SetPoint("TOPLEFT", col2X, y)
     sndBtn:SetNormalFontObject("GameFontHighlightSmall")
     sndBtn:SetScript("OnClick", function(self)
-        ShowDropdown(self, ALERT_SOUNDS, ns.db.dropAlertSound or "RAID_WARNING", function(sel)
+        ShowDropdown(self, Utils.ALERT_SOUNDS, ns.db.dropAlertSound or "RAID_WARNING", function(sel)
             ns.db.dropAlertSound = sel.key
             self:SetText("Sound: " .. sel.label)
-            NotifyRefresh()
+            Utils.NotifySettingsChanged()
             if ns.Utils.PlayDropAlertSound then ns.Utils.PlayDropAlertSound() end
         end)
     end)
     controls.sndBtn = sndBtn
+    y = y - 26
+
+    local deLabel = sc:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    deLabel:SetPoint("TOPLEFT", col1X + 4, y - 4)
+    deLabel:SetText("Disenchant Value (BoP/BoE)")
+
+    local deBtn = CreateFrame("Button", nil, sc, "UIPanelButtonTemplate")
+    deBtn:SetSize(220, 20)
+    deBtn:SetPoint("TOPLEFT", col2X, y)
+    deBtn:SetNormalFontObject("GameFontHighlightSmall")
+    deBtn:SetScript("OnClick", function(self)
+        ShowDropdown(self, Utils.DE_MODES, ns.db.deValueMode or "AUTO", function(sel)
+            ns.db.deValueMode = sel.key
+            self:SetText(sel.label)
+            Utils.NotifySettingsChanged(false, true)
+        end)
+    end)
+    controls.deBtn = deBtn
     y = y - 26
 
     AddCheckbox("dropAlertEnabled", "Enable High-Value Drop Alerts", col1X, y)
@@ -751,12 +554,12 @@ local function CreateOptionsUI()
     threshBox:SetAutoFocus(false)
     threshBox:SetJustifyH("CENTER")
     local function CommitThresh(self)
-        ns.db.dropAlertThreshold = ParseGoldInput(self:GetText(), ns.db.dropAlertThreshold)
-        self:SetText(FormatGoldInput(ns.db.dropAlertThreshold))
-        NotifyRefresh()
+        ns.db.dropAlertThreshold = Utils.ParseGoldInput(self:GetText(), ns.db.dropAlertThreshold)
+        self:SetText(Utils.FormatGoldInput(ns.db.dropAlertThreshold))
+        Utils.NotifySettingsChanged()
     end
     threshBox:SetScript("OnEnterPressed", function(self) CommitThresh(self); self:ClearFocus() end)
-    threshBox:SetScript("OnEscapePressed", function(self) self:SetText(FormatGoldInput(ns.db.dropAlertThreshold)); self:ClearFocus() end)
+    threshBox:SetScript("OnEscapePressed", function(self) self:SetText(Utils.FormatGoldInput(ns.db.dropAlertThreshold)); self:ClearFocus() end)
     threshBox:SetScript("OnEditFocusLost", CommitThresh)
     controls.threshBox = threshBox
 
@@ -794,8 +597,7 @@ local function CreateOptionsUI()
         if ns.Tracker and ns.Tracker.OnLootBlacklistChanged then
             ns.Tracker:OnLootBlacklistChanged()
         end
-        NotifyRefresh()
-        RefreshBlocklistUI()
+        Utils.NotifySettingsChanged()
     end)
     y = y - 22
     controls.blkBaseY = y
@@ -881,7 +683,7 @@ function mod:RefreshUI()
         cb:SetChecked(ns.db[key] == true)
     end
 
-    if controls.goalBox then controls.goalBox:SetText(FormatGoldInput(ns.db.sessionGoalCopper)) end
+    if controls.goalBox then controls.goalBox:SetText(Utils.FormatGoldInput(ns.db.sessionGoalCopper)) end
     local isComp = (ns.db.goalBarColorMode == "completion")
     if controls.compBtn then
         controls.compBtn:SetText(isComp and "|cff00ccffColor: By Completion|r" or "Color: Solid Fill")
@@ -893,12 +695,15 @@ function mod:RefreshUI()
     if controls.texBtn then controls.texBtn:SetText("Texture: " .. (ns.db.goalBarTexture or "Blizzard")) end
 
     if controls.ahBtn then
-        controls.ahBtn:SetText("AH: " .. GetLabelForKey(AH_SOURCES, ns.db.ahPriceSource or "AUTO", "Auto"))
+        controls.ahBtn:SetText("AH: " .. Utils.GetLabelForKey(Utils.AH_SOURCES, ns.db.ahPriceSource or "AUTO", "Auto"))
+    end
+    if controls.deBtn then
+        controls.deBtn:SetText(Utils.GetLabelForKey(Utils.DE_MODES, ns.db.deValueMode or "AUTO", Utils.DE_MODES[1].label))
     end
     if controls.sndBtn then
-        controls.sndBtn:SetText("Sound: " .. GetLabelForKey(ALERT_SOUNDS, ns.db.dropAlertSound or "RAID_WARNING", "Raid Warning"))
+        controls.sndBtn:SetText("Sound: " .. Utils.GetLabelForKey(Utils.ALERT_SOUNDS, ns.db.dropAlertSound or "RAID_WARNING", "Raid Warning"))
     end
-    if controls.threshBox then controls.threshBox:SetText(FormatGoldInput(ns.db.dropAlertThreshold)) end
+    if controls.threshBox then controls.threshBox:SetText(Utils.FormatGoldInput(ns.db.dropAlertThreshold)) end
 
     RefreshBlocklistUI()
 end
@@ -916,8 +721,4 @@ function mod:ToggleUI()
         self:RefreshUI()
         f:Show()
     end
-end
-
-function mod:OnInit()
-    -- Created lazily on first open
 end

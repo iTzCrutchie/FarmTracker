@@ -80,8 +80,6 @@ local function ShowLootContextMenu(itemID, itemName, anchorFrame)
         if tracker and tracker.OnLootBlacklistChanged then
             tracker:OnLootBlacklistChanged()
         end
-        local optMod = ns.Modules["Options"]
-        if optMod and optMod.SyncBlacklistCount then optMod:SyncBlacklistCount() end
         ns:Print("Added |cffffaa00" .. (itemName or ("Item #" .. tostring(itemID))) .. "|r to Global Blocklist.")
     end)
 
@@ -221,13 +219,12 @@ function LootWindow:UpdateList()
         local row = lootRows[i]
         if not row then
             row = CreateFrame("Button", nil, lootFrame.scrollChild)
-            row:SetHeight(rowHeight)
+            Utils.AnchorListRow(row, lootFrame.scrollChild, i, rowHeight)
             row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 
             local bg = row:CreateTexture(nil, "BACKGROUND")
             bg:SetAllPoints()
             bg:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.03 or 0.0)
-            row.bg = bg
 
             local hl = row:CreateTexture(nil, "HIGHLIGHT")
             hl:SetAllPoints()
@@ -259,11 +256,11 @@ function LootWindow:UpdateList()
 
             row:SetScript("OnEnter", function(self)
                 if self.itemID then
-                    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                    if self.itemLink then
-                        GameTooltip:SetHyperlink(self.itemLink)
-                    else
-                        GameTooltip:SetHyperlink("item:" .. self.itemID)
+                    Utils.SetItemTooltip(self, self.itemID, self.itemLink)
+                    if self.deUnit and self.deUnit > 0 then
+                        local value = Utils.FormatMoneyUI(self.deUnit * (self.itemCount or 1))
+                        local used = self.valTag == "DE" and " |cff00ff00(Used)|r" or ""
+                        GameTooltip:AddDoubleLine("Disenchant Value:", value .. used)
                     end
                     GameTooltip:AddLine(" ")
                     GameTooltip:AddLine("|cffaaaaaaRight-Click to ignore or blacklist|r")
@@ -279,9 +276,9 @@ function LootWindow:UpdateList()
         row.itemID   = e.itemID
         row.itemLink = e.link
         row.itemName = e.name
-        row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", lootFrame.scrollChild, "TOPLEFT", 0, -((i - 1) * rowHeight))
-        row:SetPoint("TOPRIGHT", lootFrame.scrollChild, "TOPRIGHT", 0, -((i - 1) * rowHeight))
+        row.deUnit = e.deUnit
+        row.valTag = e.valTag
+        row.itemCount = e.count
 
         row.icon:SetTexture(e.icon or 134400)
         row.nameText:SetFont(fontPath, 11, "")

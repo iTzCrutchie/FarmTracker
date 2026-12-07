@@ -17,7 +17,6 @@ ns.Defaults = {
     timerVendorOnly    = false,
     timerLootOpen      = false,
     lootMinQuality     = 0,                 -- 0=All, 1=Common+, 2=Uncommon+, 3=Rare+, 4=Epic+, 5=Legendary+
-    timerTheme         = "dark",            -- "dark" or "classic" (used when EUI skinning is off/uninstalled)
     useEUIGlobalFont   = true,              -- Uses EllesmereUI's global font when EUI is installed
     timerTheme         = "forever",         -- "forever", "eui", "dark", or "classic"
     timerFont          = "Friz Quadrata TT",
@@ -33,6 +32,8 @@ ns.Defaults = {
 
     -- Pricing, Alerts & Blocklist
     ahPriceSource      = "AUTO",            -- AUTO, TSM_MIN, TSM_MARKET, TSM_HIST, AUCTIONATOR, VENDOR
+    deValueMode        = "AUTO",            -- AUTO (Enchanting), ALWAYS, OFF
+    finderKnownProfsOnly = false,
     dropAlertEnabled   = true,
     dropAlertMuted     = false,
     dropAlertSound     = "RAID_WARNING",    -- RAID_WARNING, LEVEL_UP, QUEST_DONE, BELL, NONE

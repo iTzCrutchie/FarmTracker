@@ -5,15 +5,7 @@ local mod = ns:RegisterModule("VersionCheck", {})
 local PREFIX = "FarmTracker"
 local alertedThisSession = false
 local lastBroadcast = 0
-
-local function GetAddonVersion()
-    if C_AddOns and C_AddOns.GetAddOnMetadata then
-        return C_AddOns.GetAddOnMetadata(addonName, "Version") or "0.0.0"
-    elseif GetAddOnMetadata then
-        return GetAddOnMetadata(addonName, "Version") or "0.0.0"
-    end
-    return "0.0.0"
-end
+local localVersion
 
 local function IsNewerVersion(remoteVer, localVer)
     local r1, r2, r3 = string.match(remoteVer or "", "(%d+)%.(%d+)%.(%d+)")
@@ -29,11 +21,10 @@ local function IsNewerVersion(remoteVer, localVer)
 end
 
 local function SendVersion(channel)
-    local ver = GetAddonVersion()
     if C_ChatInfo and C_ChatInfo.SendAddonMessage then
-        C_ChatInfo.SendAddonMessage(PREFIX, "VER:" .. ver, channel)
+        C_ChatInfo.SendAddonMessage(PREFIX, "VER:" .. localVersion, channel)
     elseif SendAddonMessage then
-        SendAddonMessage(PREFIX, "VER:" .. ver, channel)
+        SendAddonMessage(PREFIX, "VER:" .. localVersion, channel)
     end
 end
 
@@ -61,7 +52,7 @@ function mod:OnInit()
         RegisterAddonMessagePrefix(PREFIX)
     end
 
-    local localVer = GetAddonVersion()
+    localVersion = ns.Utils.GetAddonMetadata(addonName, "Version") or "0.0.0"
 
     local f = CreateFrame("Frame")
     f:RegisterEvent("CHAT_MSG_ADDON")
@@ -78,11 +69,11 @@ function mod:OnInit()
             local remoteVer = string.match(message, "^VER:(.+)")
             if not remoteVer then return end
 
-            if not alertedThisSession and IsNewerVersion(remoteVer, localVer) then
+            if not alertedThisSession and IsNewerVersion(remoteVer, localVersion) then
                 alertedThisSession = true
                 ns:Print(
                     "|cffffff00A newer version (|cff00ff00v" .. remoteVer .. "|cffffff00) is available on CurseForge! " ..
-                    "(You have v" .. localVer .. ")|r"
+                    "(You have v" .. localVersion .. ")|r"
                 )
             end
         end

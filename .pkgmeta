@@ -1,12 +1,13 @@
 package-as: FarmTracker
 
 manual-changelog:  
-  filename: CHANGELOG.md  
+  filename: RELEASE_NOTES.md  
   markup-type: markdown
 
 ignore:
   - README.md
   - CHANGELOG.md
+  - RELEASE_NOTES.md
   - AGENTS.md
   - .gitignore
   - .github

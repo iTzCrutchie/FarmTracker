@@ -31,6 +31,11 @@ local SAVE_CATEGORIES = {
     { key = "Other",     label = "Other" },
 }
 
+local PROFESSION_CATEGORIES = {
+    Mining = true, Herbalism = true, Skinning = true, Fishing = true, Enchanting = true,
+    Tailoring = true, Leatherworking = true, Blacksmithing = true, Engineering = true, Alchemy = true,
+}
+
 local ZONE_CONTINENT = {
     -- Eastern Kingdoms
     ["alterac mountains"]    = "Eastern Kingdoms",
@@ -192,37 +197,49 @@ local function ParseImportString(rawText)
     }
 end
 
-local function EvaluateFarmGPH(farm)
-    local Utils     = ns.Utils
-    local Pricing   = ns.Pricing
-    local useVendor = Pricing.IsVendorOnlyMode()
-    local rawGph    = tonumber(farm.rawGphCopper) or 0
-    local itemGph   = 0
+local function EvaluateFarmGPH(farm, auctionPrices, vendorPrices)
+    local runsPerHr = tonumber(farm.runsPerHour) or 0
+    local rawGph    = (tonumber(farm.rawGphCopper) or 0) + (tonumber(farm.rawPerRunCopper) or 0) * runsPerHr
+    local totalGph  = rawGph
     local breakdown = {}
+
+    local function AddItem(itemID, qty, chance, forceVendor)
+        if not itemID or qty <= 0 then return end
+        local prices = forceVendor and vendorPrices or auctionPrices
+        local price = prices[itemID]
+        if not price then
+            local name, link, _, _, _, _, _, _, _, _, sellPrice, _, _, bindType = ns.Utils.SafeGetItemInfo(itemID)
+            local unitValue, source = ns.Pricing.GetEffectiveItemValue(
+                itemID, link, tonumber(sellPrice) or 0, bindType == 1, forceVendor)
+            price = { label = link or name or ("Item #" .. itemID), unitValue = unitValue, source = source }
+            prices[itemID] = price
+        end
+        local lineVal = price.unitValue * qty
+        totalGph = totalGph + lineVal
+        table.insert(breakdown, {
+            label  = price.label,
+            qty    = qty,
+            val    = lineVal,
+            chance = chance,
+            srcTag = price.source,
+        })
+    end
 
     if type(farm.items) == "table" then
         for id, qtyPerHr in pairs(farm.items) do
-            local itemID = tonumber(id)
-            local qty    = tonumber(qtyPerHr) or 0
-            if itemID and qty > 0 then
-                local itemName, cleanLink, _, _, _, _, _, _, _, _, sellPrice, _, _, bindType = Utils.SafeGetItemInfo(itemID)
-                sellPrice = tonumber(sellPrice) or 0
-                local isBoP   = (bindType == 1)
-                local unitVal = useVendor and sellPrice or Pricing.GetItemAHValue(itemID, cleanLink, sellPrice, isBoP)
-                local lineVal = unitVal * qty
-                itemGph = itemGph + lineVal
-
-                table.insert(breakdown, {
-                    label = cleanLink or itemName or ("Item #" .. itemID),
-                    qty   = qty,
-                    val   = lineVal,
-                })
-            end
+            AddItem(tonumber(id), tonumber(qtyPerHr) or 0)
+        end
+    end
+    if type(farm.weightedDrops) == "table" then
+        for _, drop in ipairs(farm.weightedDrops) do
+            local chance = tonumber(drop.chance) or 0
+            local qty = tonumber(drop.qty) or 1
+            AddItem(tonumber(drop.id), runsPerHr * chance * qty, chance, drop.vendorOnly)
         end
     end
 
     table.sort(breakdown, function(a, b) return a.val > b.val end)
-    return rawGph + itemGph, breakdown
+    return totalGph, breakdown, rawGph
 end
 
 local function UpdateSortHeaderLabels()
@@ -238,14 +255,18 @@ local function UpdateSortHeaderLabels()
     end
 end
 
-function mod:RefreshList()
+function mod:RefreshList(themeApplied)
     if not finderFrame then return end
     local Utils = ns.Utils
-    Utils.ApplyBackdropTheme(finderFrame, false, false)
+    if not themeApplied then Utils.ApplyBackdropTheme(finderFrame, false, false) end
     UpdateSortHeaderLabels()
 
+    local knownOnly = ns.db.finderKnownProfsOnly == true
+    finderFrame.knownProfsCB:SetChecked(knownOnly)
+    local knownProfs = knownOnly and Utils.GetKnownProfessions()
     local customFarms = EnsureFarmsDB()
     local scored      = {}
+    local auctionPrices, vendorPrices = {}, {}
 
     local function AddFarms(list, isCustom)
         if type(list) ~= "table" then return end
@@ -260,15 +281,17 @@ function mod:RefreshList()
             end
 
             local contMatch = (activeContinent == "ALL") or (GetFarmContinent(farm) == activeContinent)
+            local profMatch = not knownOnly or not PROFESSION_CATEGORIES[farm.category] or knownProfs[farm.category]
 
-            if catMatch and contMatch then
-                local gph, breakdown = EvaluateFarmGPH(farm)
+            if catMatch and contMatch and profMatch then
+                local gph, breakdown, rawGph = EvaluateFarmGPH(farm, auctionPrices, vendorPrices)
                 table.insert(scored, {
                     index     = idx,
                     isCustom  = isCustom,
                     farm      = farm,
                     gph       = gph,
                     breakdown = breakdown,
+                    rawGph    = rawGph,
                 })
             end
         end
@@ -317,7 +340,7 @@ function mod:RefreshList()
         local row = finderRows[i]
         if not row then
             row = CreateFrame("Button", nil, finderFrame.scrollChild)
-            row:SetHeight(rowHeight)
+            Utils.AnchorListRow(row, finderFrame.scrollChild, i, rowHeight)
 
             local bg = row:CreateTexture(nil, "BACKGROUND")
             bg:SetAllPoints()
@@ -332,6 +355,11 @@ function mod:RefreshList()
             delBtn:SetPoint("RIGHT", -2, 0)
             delBtn:SetNormalFontObject("GameFontHighlightSmall")
             delBtn:SetText("|cffff5555x|r")
+            delBtn:SetScript("OnClick", function(self)
+                local data = self:GetParent().scoredData
+                table.remove(EnsureFarmsDB(), data.index)
+                mod:RefreshList()
+            end)
             row.delBtn = delBtn
 
             local expBtn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
@@ -339,6 +367,10 @@ function mod:RefreshList()
             expBtn:SetPoint("RIGHT", delBtn, "LEFT", -4, 0)
             expBtn:SetNormalFontObject("GameFontHighlightSmall")
             expBtn:SetText("Share")
+            expBtn:SetScript("OnClick", function(self)
+                local farm = self:GetParent().scoredData.farm
+                Utils.ShowCopyPopup(ExportFarmString(farm), "|cff00ccffExport Farm String|r")
+            end)
             row.expBtn = expBtn
 
             local routeBtn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
@@ -346,6 +378,10 @@ function mod:RefreshList()
             routeBtn:SetPoint("RIGHT", expBtn, "LEFT", -4, 0)
             routeBtn:SetNormalFontObject("GameFontHighlightSmall")
             routeBtn:SetText("|cff00ff00Route|r")
+            routeBtn:SetScript("OnClick", function(self)
+                local farm = self:GetParent().scoredData.farm
+                Utils.ShowCopyPopup(farm.route, "|cff00ff00Copy Routes String (RoutesImportExport)|r")
+            end)
             row.routeBtn = routeBtn
 
             local gphTxt = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -378,13 +414,20 @@ function mod:RefreshList()
                 GameTooltip:AddDoubleLine("Category:", fm.category or "Other", 0.7, 0.7, 0.7, 1, 1, 1)
                 GameTooltip:AddDoubleLine("|cff00ccffLive Est. Gold / Hr:|r", Utils.FormatMoneyUI(d.gph) .. "/hr", 0, 0.8, 1, 1, 1, 1)
                 GameTooltip:AddLine(" ")
-                if (fm.rawGphCopper or 0) > 0 then
-                    GameTooltip:AddDoubleLine("Raw / Vendor Coin / Hr:", Utils.FormatMoneyUI(fm.rawGphCopper), 0.7, 0.7, 0.7, 1, 1, 1)
+                local runsPerHr = tonumber(fm.runsPerHour) or 0
+                if runsPerHr > 0 then
+                    GameTooltip:AddLine(string.format("Assumed Pace: %.1f runs / hr", runsPerHr), 0.7, 0.7, 0.7)
+                end
+                if d.rawGph > 0 then
+                    GameTooltip:AddDoubleLine("Raw / Trash Coin / Hr:", Utils.FormatMoneyUI(d.rawGph), 0.7, 0.7, 0.7, 1, 1, 1)
                 end
                 for idxB, b in ipairs(d.breakdown) do
                     if idxB <= 12 then
+                        local qtyText = b.chance and string.format("(%.0f%%/run -> %.2f/hr)", b.chance * 100, b.qty)
+                            or string.format("x%.1f/hr", b.qty)
+                        local sourceTag = b.srcTag == "DE" and " |cffc080ff[DE]|r" or ""
                         GameTooltip:AddDoubleLine(
-                            string.format("%s |cffaaaaaax%.1f/hr|r", b.label, b.qty),
+                            string.format("%s |cffaaaaaa%s|r%s", b.label, qtyText, sourceTag),
                             Utils.FormatMoneyUI(b.val),
                             1, 1, 1, 1, 1, 1
                         )
@@ -406,9 +449,6 @@ function mod:RefreshList()
 
         local fm = data.farm
         row.scoredData = data
-        row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", finderFrame.scrollChild, "TOPLEFT", 0, -((i - 1) * rowHeight))
-        row:SetPoint("TOPRIGHT", finderFrame.scrollChild, "TOPRIGHT", 0, -((i - 1) * rowHeight))
 
         local prefix = data.isCustom and "|cff00ff00*|r " or ""
         row.nameTxt:SetText(string.format("%s%s |cffaaaaaa(%s)|r", prefix, fm.name or "Farm", fm.zone or ""))
@@ -417,24 +457,13 @@ function mod:RefreshList()
 
         if fm.route and fm.route ~= "" then
             row.routeBtn:Show()
-            row.routeBtn:SetScript("OnClick", function()
-                Utils.ShowCopyPopup(fm.route, "|cff00ff00Copy Routes String (RoutesImportExport)|r")
-            end)
         else
             row.routeBtn:Hide()
         end
 
         if data.isCustom then
             row.expBtn:Show()
-            row.expBtn:SetScript("OnClick", function()
-                Utils.ShowCopyPopup(ExportFarmString(fm), "|cff00ccffExport Farm String|r")
-            end)
-
             row.delBtn:Show()
-            row.delBtn:SetScript("OnClick", function()
-                table.remove(customFarms, data.index)
-                mod:RefreshList()
-            end)
         else
             row.expBtn:Hide()
             row.delBtn:Hide()
@@ -444,6 +473,7 @@ function mod:RefreshList()
     end
 
     for i = #scored + 1, #finderRows do
+        finderRows[i].scoredData = nil
         finderRows[i]:Hide()
     end
 
@@ -679,7 +709,7 @@ local function CreateFinderUI()
 
     -- Continent Filter Bar (Larger buttons above categories)
     f.contBtns = {}
-    local function SetContinent(contKey)
+    local function SetContinent(contKey, initializing)
         activeContinent = contKey
         for _, b in ipairs(f.contBtns) do
             if b.contKey == contKey then
@@ -690,7 +720,7 @@ local function CreateFinderUI()
                 b:Enable()
             end
         end
-        mod:RefreshList()
+        if not initializing then mod:RefreshList() end
     end
 
     for i, cont in ipairs(CONTINENTS) do
@@ -707,7 +737,7 @@ local function CreateFinderUI()
 
     -- Category Filter Buttons (9 tabs)
     f.filterBtns = {}
-    local function SetFilter(catKey)
+    local function SetFilter(catKey, initializing)
         activeFilter = catKey
         for _, b in ipairs(f.filterBtns) do
             if b.catKey == catKey then
@@ -718,7 +748,7 @@ local function CreateFinderUI()
                 b:Enable()
             end
         end
-        mod:RefreshList()
+        if not initializing then mod:RefreshList() end
     end
 
     for i, cat in ipairs(CATEGORIES) do
@@ -812,6 +842,21 @@ local function CreateFinderUI()
     refreshBtn:SetText("Refresh Prices")
     refreshBtn:SetScript("OnClick", function() mod:RefreshList() end)
 
+    local knownProfsCB = CreateFrame("CheckButton", "FarmTrackerFinderKnownProfsCB", f, "UICheckButtonTemplate")
+    knownProfsCB:SetSize(22, 22)
+    knownProfsCB:SetPoint("LEFT", refreshBtn, "RIGHT", 10, 0)
+    local knownProfsLabel = knownProfsCB:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    knownProfsLabel:SetPoint("LEFT", knownProfsCB, "RIGHT", 4, 0)
+    knownProfsLabel:SetText("Known Profs Only")
+    knownProfsCB:SetHitRectInsets(0, -(knownProfsLabel:GetStringWidth() + 4), 0, 0)
+    knownProfsCB:SetScript("OnClick", function(self)
+        ns.db.finderKnownProfsOnly = self:GetChecked() and true or false
+        ns.Profiles.SyncCurrentProfileFromDB()
+        mod:RefreshList()
+    end)
+    ns.Utils.SkinCheckbox(knownProfsCB)
+    f.knownProfsCB = knownProfsCB
+
     local doneBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     doneBtn:SetSize(96, 22)
     doneBtn:SetPoint("BOTTOMRIGHT", -14, 12)
@@ -821,8 +866,8 @@ local function CreateFinderUI()
     f:Hide()
     finderFrame = f
     ns.Utils.ApplyBackdropTheme(f, false, false)
-    SetContinent("ALL")
-    SetFilter("ALL")
+    SetContinent("ALL", true)
+    SetFilter("ALL", true)
     return f
 end
 
