@@ -6,7 +6,12 @@
 ## Category: Economy
 ## IconTexture: Interface\AddOns\FarmTracker\Media\icon
 ## SavedVariables: FarmTrackerDB
-## OptionalDeps: TradeSkillMaster, Auctionator, EllesmereUI, LibSharedMedia-3.0
+## OptionalDeps: TradeSkillMaster, Auctionator, EllesmereUI
+
+# Libraries
+Libs\LibStub\LibStub.lua
+Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
+Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
 
 # Core
 Core\Init.lua

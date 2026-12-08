@@ -1,13 +1,9 @@
-# [0.2.0] - 
+# [0.2.1] - 2026-12-08
 
 ## Added
-* Added dungeon farms to the farm tracker. Common dungeon farms built into addon
-* Added a DE value to change your gph based on de mats. Will only calculate if you have nechanting. If dem ats are better will let you know that you should DE the item rather than vendor it
+* Added LDB support and package Libs to be included with curseforge download to ensure the broker data loads for EllesemereUI databars, Titan Panel or any other databar addon that supports Broker Data
 
 
 ## Fixed
-* Small visual bugs on standalone options
-
-## Changed
-* Moved common/shared functions to utils.lua.
-* Code optimization to improve performance
+* Small visual bug with minimap button to bring inline with other addons.
+* Small visual bug with FrameStata and the different modules fighting at the same layer causing them to overlap their information making them hard to read

@@ -1,3 +1,6 @@
+# Lib libraries get pulled by .pkgmeta
+/Libs
+
 /Media/*.webp
 /Media/*.png
 /Media/*.jpg

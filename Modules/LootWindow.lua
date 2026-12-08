@@ -95,7 +95,6 @@ function LootWindow:Create(parentFrame, toggleTabBtn)
     lf:SetWidth(244)
     lf:SetHeight(parentFrame:GetHeight())
     lf:SetPoint("TOPLEFT", toggleTabBtn, "TOPRIGHT", 1, 24)
-    lf:SetFrameStrata("MEDIUM")
     lf:SetClampedToScreen(true)
 
     local header = lf:CreateFontString(nil, "OVERLAY", "GameFontNormal")

@@ -12,12 +12,51 @@ local function GetAddonIconPath()
     return "Interface\\AddOns\\" .. addonName .. "\\Media\\icon"
 end
 
+local MINIMAP_SHAPES = {
+    ["ROUND"]                 = { true,  true,  true,  true  },
+    ["SQUARE"]                = { false, false, false, false },
+    ["CORNER-TOPLEFT"]        = { false, false, false, true  },
+    ["CORNER-TOPRIGHT"]       = { false, false, true,  false },
+    ["CORNER-BOTTOMLEFT"]     = { false, true,  false, false },
+    ["CORNER-BOTTOMRIGHT"]    = { true,  false, false, false },
+    ["SIDE-LEFT"]             = { false, true,  false, true  },
+    ["SIDE-RIGHT"]            = { true,  false, true,  false },
+    ["SIDE-TOP"]              = { false, false, true,  true  },
+    ["SIDE-BOTTOM"]           = { true,  true,  false, false },
+    ["TRICORNER-TOPLEFT"]     = { false, true,  true,  true  },
+    ["TRICORNER-TOPRIGHT"]    = { true,  false, true,  true  },
+    ["TRICORNER-BOTTOMLEFT"]  = { true,  true,  false, true  },
+    ["TRICORNER-BOTTOMRIGHT"] = { true,  true,  true,  false },
+}
+
 local function UpdatePosition(angle)
     if not button then return end
     local rad = math.rad(angle or 220)
-    local radius = 80
-    local x = math.cos(rad) * radius
-    local y = math.sin(rad) * radius
+    local cos, sin = math.cos(rad), math.sin(rad)
+
+    -- Dynamically match the minimap's live size (same +5px rim offset as LibDBIcon-1.0)
+    local radiusOffset = 5
+    local w = (Minimap:GetWidth() / 2) + radiusOffset
+    local h = (Minimap:GetHeight() / 2) + radiusOffset
+
+    local shape = (_G.GetMinimapShape and _G.GetMinimapShape()) or "ROUND"
+    local quadTable = MINIMAP_SHAPES[shape] or MINIMAP_SHAPES["ROUND"]
+
+    local q = 1
+    if cos < 0 then q = q + 1 end
+    if sin > 0 then q = q + 2 end
+
+    local x, y
+    if quadTable[q] then
+        x = cos * w
+        y = sin * h
+    else
+        local diagW = math.sqrt(2 * (w ^ 2)) - 10
+        local diagH = math.sqrt(2 * (h ^ 2)) - 10
+        x = math.max(-w, math.min(cos * diagW, w))
+        y = math.max(-h, math.min(sin * diagH, h))
+    end
+
     button:ClearAllPoints()
     button:SetPoint("CENTER", Minimap, "CENTER", x, y)
 end
@@ -100,6 +139,12 @@ function mod:OnInit()
 
     btn:SetScript("OnLeave", function()
         GameTooltip:Hide()
+    end)
+
+    Minimap:HookScript("OnSizeChanged", function()
+        if button and button:IsShown() then
+            UpdatePosition(ns.db.timerMinimapAngle)
+        end
     end)
 
     button = btn

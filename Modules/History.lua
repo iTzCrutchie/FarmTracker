@@ -186,6 +186,7 @@ local function CreateHistoryUI()
     f:SetSize(510, 340)
     f:SetPoint("CENTER")
     f:SetFrameStrata("DIALOG")
+    f:SetToplevel(true)
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
@@ -295,5 +296,6 @@ function mod:ToggleUI()
     else
         self:RefreshList()
         f:Show()
+        f:Raise()
     end
 end

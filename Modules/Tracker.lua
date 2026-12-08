@@ -5,6 +5,8 @@ ns.Tracker = mod
 
 local BASE_FONT_SIZE = 11
 local BASE_WIDTH     = 276
+local BROKER_PAUSED_TEXT = "|cffffaa00|||r 00:00 | 0c/hr"
+local BROKER_DISABLED_TEXT = "|cff888888Disabled|r"
 
 local function CreateDefaultSessionState()
     return {
@@ -28,6 +30,7 @@ local function CreateDefaultSessionState()
 end
 
 local state = CreateDefaultSessionState()
+local lootSeq = 0
 
 local OPENABLE_CONTAINERS = {
     [5523]  = true, [5524]  = true, [7973]  = true, [15874] = true,
@@ -36,6 +39,9 @@ local OPENABLE_CONTAINERS = {
 
 local debugMode        = false
 local uiFrame          = nil
+local ldbObj
+local activeBrokerTooltip, activeBrokerOwner
+local hookedBrokerTooltips = setmetatable({}, { __mode = "k" })
 local postMenu         = nil
 local pendingItems     = {}
 local wasInDungeon     = false
@@ -65,6 +71,9 @@ end
 local function ResetCurrentCharSessionState()
     local fresh = CreateDefaultSessionState()
     fresh.lastSaveTime = GetTime()
+    -- Clear legacy counters when present in a saved session.
+    if state.repairCopper ~= nil then fresh.repairCopper = 0 end
+    if state.mobsKilled ~= nil then fresh.mobsKilled = 0 end
     local charDB = GetCharSessionTable()
     for k in pairs(charDB) do
         charDB[k] = nil
@@ -94,6 +103,9 @@ local function InitSavedState()
     if type(saved.runTimestamps) ~= "table" then saved.runTimestamps = {} end
 
     state = saved
+    for _, entry in pairs(state.lootLog) do
+        lootSeq = math.max(lootSeq, tonumber(entry.lastLootSeq) or 0)
+    end
 
     if state.isRunning and state.lastSaveTime then
         local delta = GetTime() - state.lastSaveTime
@@ -404,42 +416,193 @@ local function ApplyLayoutMode()
     if ns.LootWindow then ns.LootWindow:SetHeight(totalHeight) end
 end
 
-local function UpdateDisplay()
-    if not uiFrame or not uiFrame:IsShown() then return end
+local function FormatHourlyLockout()
+    local runs = GetHourlyRunCount()
+    if runs >= 5 then
+        return "|cffff3333LOCKOUT! (" .. runs .. "/5)|r"
+    elseif runs == 4 then
+        return "|cffffaa00Warning (" .. runs .. "/5)|r"
+    end
+    return "|cff00ff00Safe (" .. runs .. "/5)|r"
+end
 
+local function GetSessionValue(useVendor)
+    local itemTotal = useVendor and (state.vendorCopper or 0) or (state.ahCopper or 0)
+    local netCopper = (state.rawCopper or 0) + itemTotal
+    local gphCopper = state.sessionTime >= 1 and netCopper / (state.sessionTime / 3600) or 0
+    return itemTotal, netCopper, gphCopper
+end
+
+local function GetRunsPerHour()
+    return state.sessionTime >= 1 and (state.completedRuns or 0) / (state.sessionTime / 3600) or 0
+end
+
+local function UpdateBrokerText(sessionText, gphText)
+    if not ldbObj then return end
+    local status = state.isRunning and "|cff00ff00*|r " or "|cffffaa00|||r "
+    ldbObj.text = status .. sessionText .. " | " .. gphText
+end
+
+local function AddBrokerLootFeed(tooltip, useVendor)
+    local Utils = ns.Utils
+    local minQuality = tonumber(ns.db.lootMinQuality) or 0
+    -- The live loot window stores its picker selection under this older key.
+    minQuality = math.max(minQuality, tonumber(ns.db.timerLootMinQual) or 0)
+    local loot = {}
+    for key, entry in pairs(state.lootLog) do
+        local itemID = entry.itemID or tonumber(key)
+        if not ns.Pricing.IsItemBlocked(itemID or key, state.sessionIgnored) then
+            local quality = entry.quality
+            if quality == nil and itemID then
+                local _, _, itemQuality = Utils.SafeGetItemInfo(itemID)
+                quality = itemQuality
+            end
+            if (quality or 1) >= minQuality then
+                local unitValue = (useVendor and (entry.vendorUnit or 0)) or (entry.ahUnit or 0)
+                local count = entry.count or 1
+                loot[#loot + 1] = {
+                    entry = entry, count = count, value = unitValue * count, key = key,
+                    lastLooted = tonumber(entry.lastLooted) or 0,
+                    lastLootSeq = tonumber(entry.lastLootSeq) or 0,
+                }
+            end
+        end
+    end
+
+    local expanded = IsShiftKeyDown()
+    local limit = expanded and 30 or 5
+    tooltip:AddLine(" ")
+    tooltip:AddLine(expanded and ("Live Loot Feed (Full - " .. #loot .. ")") or "Live Loot Feed (Latest 5)", 1, 0.82, 0)
+    if #loot == 0 then
+        tooltip:AddLine(next(state.lootLog) and "No items match the loot filter." or "No items looted yet.")
+        return
+    end
+
+    table.sort(loot, function(a, b)
+        if a.lastLooted ~= b.lastLooted then return a.lastLooted > b.lastLooted end
+        if a.lastLootSeq ~= b.lastLootSeq then return a.lastLootSeq > b.lastLootSeq end
+        if a.value ~= b.value then return a.value > b.value end
+        return (a.entry.name or "") < (b.entry.name or "")
+    end)
+    for i = 1, math.min(#loot, limit) do
+        local row = loot[i]
+        local entry = row.entry
+        local label = entry.link or entry.name or ("Item #" .. row.key)
+        local deTag = not useVendor and entry.valTag == "DE" and " |cffc080ff[DE]|r" or ""
+        tooltip:AddDoubleLine(
+            string.format("|T%s:14:14:0:0:64:64:4:60:4:60|t %s x%d%s", entry.icon or 134400, label, row.count, deTag),
+            Utils.FormatMoneyUI(row.value))
+    end
+    if #loot > limit then
+        local hint = expanded and "check main Tracker Loot Window" or "Hold Shift for full list or open Tracker"
+        tooltip:AddLine(string.format("|cffaaaaaa...and %d more items (%s)|r", #loot - limit, hint))
+    end
+end
+
+local function PopulateBrokerTooltip(tooltip)
+    local Utils = ns.Utils
+    local useVendor = ns.Pricing.IsVendorOnlyMode()
+    local itemTotal, netCopper, gphCopper = GetSessionValue(useVendor)
+    local status = state.isRunning and "|cff00ff00Running|r" or "|cffffaa00Paused|r"
+    if not ns.db.farmTimer then status = BROKER_DISABLED_TEXT end
+    tooltip:AddDoubleLine("|cff00ccffFarm Tracker|r", status)
+    tooltip:AddLine(" ")
+    tooltip:AddLine("Session Summary", 1, 0.82, 0)
+    tooltip:AddDoubleLine("Session Time", Utils.FormatTime(state.sessionTime))
+    tooltip:AddDoubleLine("Raw Coin", Utils.FormatMoneyUI(state.rawCopper))
+    tooltip:AddDoubleLine(useVendor and "Items Value (Vendor)" or "Items Value (AH/DE)", Utils.FormatMoneyUI(itemTotal))
+    tooltip:AddDoubleLine("Net Profit", Utils.FormatMoneyUI(netCopper))
+    tooltip:AddDoubleLine("Gold/Hr", Utils.FormatMoneyUI(gphCopper) .. "/hr")
+
+    if IsDungeonMode() then
+        tooltip:AddLine(" ")
+        tooltip:AddLine("Dungeon Stats", 1, 0.82, 0)
+        tooltip:AddDoubleLine(string.format("Current Run (#%d):", state.runCount), Utils.FormatTime(state.runTime))
+        tooltip:AddDoubleLine("Total Runs:", tostring(state.completedRuns))
+        tooltip:AddDoubleLine("Runs / Hr:", string.format("%.1f/hr", GetRunsPerHour()))
+        tooltip:AddDoubleLine("Fastest Run:", Utils.FormatTime(state.fastestRunTime))
+        tooltip:AddDoubleLine("Hourly Lockout:", FormatHourlyLockout())
+    end
+
+    AddBrokerLootFeed(tooltip, useVendor)
+    tooltip:AddLine(" ")
+    tooltip:AddLine("Left-Click: Toggle Tracker Window")
+    tooltip:AddLine("Shift + Left-Click: Start / Pause Timer")
+    tooltip:AddLine("Ctrl + Left-Click: Toggle Dungeon Mode")
+    tooltip:AddLine("Alt + Left-Click: Reset Session")
+    tooltip:AddLine("Right-Click: Open Settings")
+    tooltip:AddLine("Ctrl + Right-Click: Open Farm Finder")
+    tooltip:AddLine("Shift + Right-Click: Open Session History")
+end
+
+local function ClearActiveBrokerTooltip(tooltip)
+    if activeBrokerTooltip == tooltip then
+        activeBrokerTooltip, activeBrokerOwner = nil, nil
+    end
+end
+
+local function ShowBrokerTooltip(tooltip)
+    PopulateBrokerTooltip(tooltip)
+
+    -- Static tooltip adapters can still render the feed when first hovered.
+    activeBrokerTooltip, activeBrokerOwner = nil, nil
+    local owner = tooltip.GetOwner and tooltip:GetOwner()
+    if not (owner and tooltip.IsShown and tooltip.ClearLines and tooltip.Show) then return end
+    activeBrokerTooltip, activeBrokerOwner = tooltip, owner
+    if tooltip.HookScript and not hookedBrokerTooltips[tooltip] then
+        tooltip:HookScript("OnHide", ClearActiveBrokerTooltip)
+        hookedBrokerTooltips[tooltip] = true
+    end
+end
+
+local function RefreshBrokerTooltip(key, owner)
+    if key and key ~= "LSHIFT" and key ~= "RSHIFT" then return end
+    local tooltip = activeBrokerTooltip
+    if not tooltip then return end
+    if not tooltip:IsShown() or tooltip:GetOwner() ~= activeBrokerOwner then
+        ClearActiveBrokerTooltip(tooltip)
+        return
+    end
+    if owner and owner ~= activeBrokerOwner then return end
+
+    tooltip:ClearLines()
+    PopulateBrokerTooltip(tooltip)
+    tooltip:Show()
+end
+
+local function UpdateDisplay()
+    local shown = uiFrame and uiFrame:IsShown()
+    if not shown and not ldbObj then return end
+    if not ns.db.farmTimer then
+        if ldbObj then ldbObj.text = BROKER_DISABLED_TEXT end
+        return
+    end
     local Utils     = ns.Utils
     local Pricing   = ns.Pricing
     local useVendor = Pricing.IsVendorOnlyMode()
-    local itemTotal = useVendor and state.vendorCopper or state.ahCopper
-    local netCopper = (state.rawCopper or 0) + itemTotal
-    local gphCopper = 0
-    local rph       = 0
+    local _, netCopper, gphCopper = GetSessionValue(useVendor)
+    local sessionText = Utils.FormatTime(state.sessionTime)
+    local gphText = Utils.FormatMoneyUI(gphCopper) .. "/hr"
+    UpdateBrokerText(sessionText, gphText)
+    if not shown then return end
+
     local xph       = 0
 
     if state.sessionTime >= 1 then
         local sessionHours = state.sessionTime / 3600
-        gphCopper = netCopper / sessionHours
-        rph       = (state.completedRuns or 0) / sessionHours
         xph       = (state.sessionXP or 0) / sessionHours
     end
 
-    uiFrame.sessionTimerText:SetText(Utils.FormatTime(state.sessionTime))
+    uiFrame.sessionTimerText:SetText(sessionText)
     uiFrame.runTimerText:SetText(Utils.FormatTime(state.runTime))
     uiFrame.runLabel:SetText(string.format("|cff00ccffRun #%d|r", state.runCount))
 
     uiFrame.rows.totalRuns.val:SetText(tostring(state.completedRuns))
-    uiFrame.rows.rph.val:SetText(string.format("%.1f/hr", rph))
+    uiFrame.rows.rph.val:SetText(string.format("%.1f/hr", GetRunsPerHour()))
     uiFrame.rows.lastRun.val:SetText(Utils.FormatTime(state.lastRunTime))
     uiFrame.rows.fastRun.val:SetText(state.fastestRunTime and ("|cff00ff00" .. Utils.FormatTime(state.fastestRunTime) .. "|r") or "--:--")
 
-    local hourlyRuns = GetHourlyRunCount()
-    if hourlyRuns >= 5 then
-        uiFrame.rows.lockout.val:SetText("|cffff3333LOCKOUT! (" .. hourlyRuns .. "/5)|r")
-    elseif hourlyRuns == 4 then
-        uiFrame.rows.lockout.val:SetText("|cffffaa00Warning (" .. hourlyRuns .. "/5)|r")
-    else
-        uiFrame.rows.lockout.val:SetText("|cff00ff00Safe (" .. hourlyRuns .. "/5)|r")
-    end
+    uiFrame.rows.lockout.val:SetText(FormatHourlyLockout())
 
     uiFrame.rows.raw.val:SetText(Utils.FormatMoneyUI(state.rawCopper))
     uiFrame.rows.vendor.val:SetText(Utils.FormatMoneyUI(state.vendorCopper))
@@ -454,7 +617,7 @@ local function UpdateDisplay()
     end
 
     uiFrame.rows.total.val:SetText(Utils.FormatMoneyUI(netCopper))
-    uiFrame.rows.gph.val:SetText(Utils.FormatMoneyUI(gphCopper) .. "/hr")
+    uiFrame.rows.gph.val:SetText(gphText)
     uiFrame.rows.xph.val:SetText("|cffc080ff" .. Utils.FormatXP(xph) .. "/hr|r")
 
     if xph > 0 and not cachedMaxLevel then
@@ -501,7 +664,7 @@ local function UpdateDisplay()
     end
 
     local statusDot = state.isRunning and "|cff00ff00*|r " or "|cffffaa00|| |r"
-    uiFrame.compactText:SetText(statusDot .. Utils.FormatTime(state.sessionTime) .. "  |cff555555/|r  " .. Utils.FormatMoneyUI(gphCopper) .. "/hr")
+    uiFrame.compactText:SetText(statusDot .. sessionText .. "  |cff555555/|r  " .. gphText)
 
     if state.isRunning then
         uiFrame.startBtn:SetText("|cffffaa00Pause|r")
@@ -547,7 +710,7 @@ local function ProcessLootedItem(itemID, count, retryIfUncached)
         if cleanLink then entry.link = cleanLink end
         if itemTexture then entry.icon = itemTexture end
     else
-        state.lootLog[key] = {
+        entry = {
             itemID     = itemID,
             name       = itemName or ("Item #" .. key),
             link       = cleanLink,
@@ -560,7 +723,11 @@ local function ProcessLootedItem(itemID, count, retryIfUncached)
             valTag     = srcTag,
             isBoP      = isBoP,
         }
+        state.lootLog[key] = entry
     end
+    lootSeq = lootSeq + 1
+    entry.lastLooted = time()
+    entry.lastLootSeq = lootSeq
 
     if not Pricing.IsItemBlocked(itemID, state.sessionIgnored) then
         state.vendorCopper = state.vendorCopper + vendorChange
@@ -688,6 +855,7 @@ local function TogglePostMenu(anchorBtn)
         local m = CreateFrame("Frame", "FarmTrackerPostMenu", UIParent, "BackdropTemplate")
         m:SetSize(134, 145)
         m:SetFrameStrata("DIALOG")
+        m:SetToplevel(true)
         m:SetClampedToScreen(true)
         ns.Utils.ApplyBackdropTheme(m, true, false)
 
@@ -727,6 +895,7 @@ local function TogglePostMenu(anchorBtn)
         postMenu:ClearAllPoints()
         postMenu:SetPoint("TOP", anchorBtn, "BOTTOM", 0, -4)
         postMenu:Show()
+        postMenu:Raise()
     end
 end
 
@@ -736,7 +905,8 @@ local function CreateTimerUI()
     local Utils = ns.Utils
     local f = CreateFrame("Frame", "FarmTrackerFrame", UIParent, "BackdropTemplate")
     f:SetSize(BASE_WIDTH, 340)
-    f:SetFrameStrata("MEDIUM")
+    f:SetFrameStrata("DIALOG")
+    f:SetToplevel(true)
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
@@ -1041,16 +1211,7 @@ local function CreateTimerUI()
     end)
 
     f.resetBtn = CreateActionButton("Reset", 80, 98, function()
-        SaveCurrentSessionToHistory()
-        ResetCurrentCharSessionState()
-        wipe(pendingItems)
-        autoPausedReason = nil
-        if postMenu then postMenu:Hide() end
-        if ns.LootWindow then
-            ns.LootWindow:HideMenus()
-            ns.LootWindow:UpdateList()
-        end
-        UpdateDisplay()
+        mod:ResetSession()
     end)
 
     f.postBtn = CreateActionButton("|cff00ccffPost|r", 80, 186, function(self)
@@ -1095,19 +1256,6 @@ local function CreateTimerUI()
     end)
     resizeBtn:SetScript("OnMouseUp", function(self) self:SetScript("OnUpdate", nil) end)
 
-    local accum = 0
-    f:SetScript("OnUpdate", function(_, dt)
-        if not state.isRunning then return end
-        state.sessionTime = state.sessionTime + dt
-        if IsDungeonMode() then state.runTime = state.runTime + dt end
-        accum = accum + dt
-        if accum >= 0.2 then
-            accum = 0
-            state.lastSaveTime = GetTime()
-            UpdateDisplay()
-        end
-    end)
-
     uiFrame = f
     cachedFreeBagSlots = Utils.GetFreeBagSlots()
     cachedMaxLevel = Utils.IsMaxLevel()
@@ -1118,6 +1266,7 @@ local function CreateTimerUI()
 
     if state.isShown then
         f:Show()
+        f:Raise()
         UpdateDisplay()
     else
         f:Hide()
@@ -1146,7 +1295,72 @@ local function CheckEnabled()
     return true
 end
 
+function mod:ResetSession()
+    if not CheckEnabled() then return false end
+
+    SaveCurrentSessionToHistory()
+    autoPausedReason = nil
+    ResetCurrentCharSessionState()
+    wipe(pendingItems)
+    if postMenu then postMenu:Hide() end
+    if ns.LootWindow then
+        ns.LootWindow:HideMenus()
+        ns.LootWindow:UpdateList()
+    end
+    UpdateDisplay()
+    RefreshBrokerTooltip()
+    return true
+end
+
+local function OnBrokerClick(owner, button)
+    local shift = IsShiftKeyDown()
+    if button == "RightButton" then
+        if IsControlKeyDown() then
+            local finder = ns.Modules.FarmFinder
+            if finder and finder.ToggleUI then finder:ToggleUI() end
+        elseif shift then
+            if not CheckEnabled() then return end
+            local history = ns.Modules.History
+            if history and history.ToggleUI then history:ToggleUI() end
+        elseif not IsAltKeyDown() then
+            local options = ns.Modules.Options
+            if options and options.ToggleUI then options:ToggleUI() end
+        end
+        return
+    end
+    if button ~= "LeftButton" or not CheckEnabled() then return end
+
+    if shift then
+        mod:ToggleStartPause()
+    elseif IsControlKeyDown() then
+        ns.db.timerDungeonMode = not IsDungeonMode()
+        ApplyLayoutMode()
+        UpdateDisplay()
+        RefreshBrokerTooltip(nil, owner)
+    elseif IsAltKeyDown() then
+            if mod:ResetSession() then ns:Print("Session reset.") end
+    else
+        mod:ToggleUI()
+    end
+end
+
+local function RegisterBroker()
+    local ldb = _G.LibStub and _G.LibStub("LibDataBroker-1.1", true)
+    if not ldb then return end
+
+    local icon = ns.Utils.GetAddonMetadata(ns.AddonName, "IconTexture")
+    ldbObj = ldb:NewDataObject("FarmTracker", {
+        type = "data source",
+        label = "Farm Tracker",
+        icon = icon and icon ~= "" and icon or "Interface\\Icons\\INV_Misc_Coin_01",
+        text = ns.db.farmTimer and BROKER_PAUSED_TEXT or BROKER_DISABLED_TEXT,
+        OnClick = OnBrokerClick,
+        OnTooltipShow = ShowBrokerTooltip,
+    })
+end
+
 function mod:RefreshSettings(forceReprice)
+    if not ns.db.farmTimer and ldbObj then ldbObj.text = BROKER_DISABLED_TEXT end
     if not uiFrame then return end
     if not ns.db.farmTimer then
         state.isRunning = false
@@ -1188,6 +1402,7 @@ function mod:ToggleUI()
         ApplyFontSize()
         ApplyLockState()
         f:Show()
+        f:Raise()
         UpdateDisplay()
         if ns.LootWindow then ns.LootWindow:UpdateVisibility(f) end
     end
@@ -1242,6 +1457,7 @@ local function CheckAutoStartDungeon()
             if uiFrame and not uiFrame:IsShown() then
                 state.isShown = true
                 uiFrame:Show()
+                uiFrame:Raise()
                 if ns.LootWindow then ns.LootWindow:UpdateVisibility(uiFrame) end
             end
             UpdateDisplay()
@@ -1253,15 +1469,36 @@ local function CheckAutoStartDungeon()
 end
 
 function mod:OnInit()
-    if not ns.db.farmTimer then return end
+    RegisterBroker()
+    if not ldbObj and not ns.db.farmTimer then return end
+
+    -- Leave this unparented frame shown so the clocks also run with the tracker window closed.
+    local tracker = CreateFrame("Frame")
+    if ldbObj then tracker:RegisterEvent("MODIFIER_STATE_CHANGED") end
+    if not ns.db.farmTimer then
+        tracker:SetScript("OnEvent", function(_, _, key) RefreshBrokerTooltip(key) end)
+        return
+    end
 
     InitSavedState()
     lastXP    = UnitXP("player") or 0
     lastXPMax = UnitXPMax("player") or 0
     lastLevel = UnitLevel("player") or 1
-    CreateTimerUI()
+    local frame = CreateTimerUI()
+    if not frame:IsShown() then UpdateDisplay() end
 
-    local tracker = CreateFrame("Frame")
+    local accum = 0
+    tracker:SetScript("OnUpdate", function(_, dt)
+        if not state.isRunning then return end
+        state.sessionTime = state.sessionTime + dt
+        if IsDungeonMode() then state.runTime = state.runTime + dt end
+        accum = accum + dt
+        if accum >= 0.2 then
+            accum = 0
+            state.lastSaveTime = GetTime()
+            UpdateDisplay()
+        end
+    end)
     tracker:RegisterEvent("CHAT_MSG_MONEY")
     tracker:RegisterEvent("CHAT_MSG_LOOT")
     tracker:RegisterEvent("CHAT_MSG_SYSTEM")
@@ -1277,7 +1514,10 @@ function mod:OnInit()
     tracker:RegisterEvent("PLAYER_LOGOUT")
 
     tracker:SetScript("OnEvent", function(_, event, arg1, arg2)
-        if event == "PLAYER_LOGOUT" then
+        if event == "MODIFIER_STATE_CHANGED" then
+            RefreshBrokerTooltip(arg1)
+
+        elseif event == "PLAYER_LOGOUT" then
             state.lastSaveTime = GetTime()
 
         elseif event == "PLAYER_ENTERING_WORLD" then

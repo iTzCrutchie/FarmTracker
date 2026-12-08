@@ -525,7 +525,7 @@ function Utils.ApplyBackdropTheme(frame, isTab, useCustomAlpha, shellOpts)
             edgeSize = isTab and 12 or 16,
             insets   = { left = 4, right = 4, top = 4, bottom = 4 },
         })
-        frame:SetBackdropColor(1, 1, 1, alpha or 0.95)
+        frame:SetBackdropColor(1, 1, 1, alpha or (useCustomAlpha and 0.95 or 0.98))
         frame:SetBackdropBorderColor(0.85, 0.75, 0.55, 1)
     else
         frame:SetBackdrop({
@@ -534,7 +534,7 @@ function Utils.ApplyBackdropTheme(frame, isTab, useCustomAlpha, shellOpts)
             tile     = false,
             edgeSize = 1,
         })
-        frame:SetBackdropColor(0.06, 0.06, 0.08, alpha or 0.92)
+        frame:SetBackdropColor(0.06, 0.06, 0.08, alpha or (useCustomAlpha and 0.92 or 0.98))
         frame:SetBackdropBorderColor(0.22, 0.22, 0.28, 1)
     end
 end
@@ -695,6 +695,7 @@ function Utils.ShowCopyPopup(text, titleText)
         f:SetSize(440, 112)
         f:SetPoint("CENTER")
         f:SetFrameStrata("FULLSCREEN_DIALOG")
+        f:SetToplevel(true)
         f:SetMovable(true)
         f:EnableMouse(true)
         f:RegisterForDrag("LeftButton")
@@ -732,6 +733,7 @@ function Utils.ShowCopyPopup(text, titleText)
     Utils.ApplyBackdropTheme(copyPopup, false, false)
     copyPopup.title:SetText(titleText or "|cff00ccffCopy Text|r")
     copyPopup:Show()
+    copyPopup:Raise()
     copyPopup.editBox:SetText(tostring(text or ""))
     copyPopup.editBox:SetFocus()
     copyPopup.editBox:HighlightText()
@@ -744,6 +746,7 @@ function Utils.ShowReloadPopup(message)
         f:SetSize(370, 148)
         f:SetPoint("CENTER")
         f:SetFrameStrata("FULLSCREEN_DIALOG")
+        f:SetToplevel(true)
         f:SetMovable(true)
         f:EnableMouse(true)
         f:RegisterForDrag("LeftButton")
@@ -829,4 +832,5 @@ function Utils.ShowReloadPopup(message)
 
     reloadPopup.body:SetText(message or "This change requires a UI reload to apply.")
     reloadPopup:Show()
+    reloadPopup:Raise()
 end

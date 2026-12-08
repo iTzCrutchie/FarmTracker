@@ -1,6 +1,14 @@
 ### `CHANGELOG.md`
 
-## [0.2.0] - 
+## [0.2.1] - 2026-12-08
+
+### Added
+* Added LDB support and package Libs to be included with curseforge download to ensure the broker data loads for EllesemereUI databars, Titan Panel or any other databar addon that supports Broker Data
+
+### Fixed
+* Small visual bug with minimap button to bring inline with other addons.
+
+## [0.2.0]
 
 ### Added
 * Added dungeon farms to the farm tracker. Common dungeon farms built into addon
@@ -14,7 +22,7 @@
 * Moved common/shared functions to utils.lua.
 * Code optimization to improve performance
 
-## [0.1.0] - 
+## [0.1.0]
 
 ### Added
 * Added compatibility for EllesmereUI if installed

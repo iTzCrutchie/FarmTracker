@@ -166,6 +166,7 @@ local function CreateOptionsUI()
     f:SetSize(520, 520)
     f:SetPoint("CENTER")
     f:SetFrameStrata("DIALOG")
+    f:SetToplevel(true)
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
@@ -720,5 +721,6 @@ function mod:ToggleUI()
     else
         self:RefreshUI()
         f:Show()
+        f:Raise()
     end
 end
