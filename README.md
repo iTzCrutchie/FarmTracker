@@ -13,7 +13,7 @@ A modular gold-per-hour, loot, and dungeon run tracker built for **World of Warc
 * **Valuation Source Toggle:** Switch between **AH + Raw** and **Vendor + Raw** directly from the tracker.
 * **Session Gold Goal Bar:** Optional progress bar tracking your net session profit toward a configurable gold target.
 * **Auto-Pause & Auto-Resume:** Automatically pauses on AFK or entering cities/rested areas, and resumes when clearing AFK, leaving a rested area, or entering combat (only when auto-paused).
-* **Persistence & Reporting:** State persists across `/reload` and relogs until you click **Reset**. Use **Post** to send summaries to **Say**, **Party**, or **Guild**, or open a **Copy (`Ctrl+C`)** window.
+* **Persistence & Reporting:** Session totals persist across `/reload` and relogs until you click **Reset**. Enable **New Run on Login** under **Automation** to roll over the current dungeon run when you log in. It defaults to off. Use **Post** to send summaries to **Say**, **Party**, or **Guild**, or open a **Copy (`Ctrl+C`)** window.
 * **Window Controls:** Drag to reposition, drag the bottom-right corner to scale the window and font size together, or lock position and sizing from the header or Settings.
 
 ### Collapsible Loot Window

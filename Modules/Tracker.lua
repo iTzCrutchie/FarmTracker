@@ -1521,6 +1521,9 @@ function mod:OnInit()
             state.lastSaveTime = GetTime()
 
         elseif event == "PLAYER_ENTERING_WORLD" then
+            if arg1 and not arg2 and ns.db.timerNewRunOnLogin then
+                StartNextRun()
+            end
             cachedMaxLevel = ns.Utils.IsMaxLevel()
             mod:RefreshSettings(true)
             CheckAutoStartDungeon()

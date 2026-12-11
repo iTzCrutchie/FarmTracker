@@ -768,6 +768,9 @@ local function BuildPage(pageName, parent, yOffset)
         G:Toggle("Auto-Start in Dungeon",
             function() return ns.db.timerAutoStart == true end,
             function(v) ns.db.timerAutoStart = v; Utils.NotifySettingsChanged() end)
+        G:Toggle("New Run on Login",
+            function() return ns.db.timerNewRunOnLogin == true end,
+            function(v) ns.db.timerNewRunOnLogin = v; Utils.NotifySettingsChanged() end)
         G:Toggle("Auto-Pause When AFK",
             function() return ns.db.autoPauseAFK == true end,
             function(v) ns.db.autoPauseAFK = v; Utils.NotifySettingsChanged() end)
