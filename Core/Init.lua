@@ -24,6 +24,7 @@ ns.Defaults = {
     timerWindowScale   = 100,               -- 30 - 300 %
     timerBgAlpha       = 0.92,              -- 0.10 - 1.00 background opacity
     timerAutoStart     = true,
+    timerNewRunOnLogin = false,
     timerLocked        = false,
     compactClickThru   = false,
     timerMinimap       = true,

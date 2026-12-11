@@ -580,7 +580,8 @@ local function CreateOptionsUI()
     AddCheckbox("autoPauseAFK",     "Auto-Pause When AFK",        col2X, y); y = y - 22
     AddCheckbox("autoPauseCity",    "Auto-Pause in Cities",       col1X, y)
     AddCheckbox("autoResume",       "Auto-Resume After Pause",    col2X, y); y = y - 22
-    AddCheckbox("autoResumeCombat", "Auto-Resume in Combat",      col1X, y); y = y - 28
+    AddCheckbox("autoResumeCombat", "Auto-Resume in Combat",      col1X, y)
+    AddCheckbox("timerNewRunOnLogin", "New Run on Login",         col2X, y); y = y - 28
 
     -- 6. GLOBAL BLOCKLIST
     local blkHeader = sc:CreateFontString(nil, "OVERLAY", "GameFontNormal")

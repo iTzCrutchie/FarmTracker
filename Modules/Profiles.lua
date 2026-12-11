@@ -42,6 +42,7 @@ local PROFILE_KEYS = {
     "showTimeToLevel",
     "showBagSpace",
     "timerAutoStart",
+    "timerNewRunOnLogin",
     "autoPauseAFK",
     "autoPauseCity",
     "autoResume",
