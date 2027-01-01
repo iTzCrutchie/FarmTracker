@@ -12,6 +12,7 @@
 ### Changed
 
 - Standardized addon load order, packaging metadata, and slash command registration.
+- AutoPacker now uses BigWigs through Github instead of Curseforge
 
 ### Fixed
 
