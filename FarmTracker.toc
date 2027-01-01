@@ -7,7 +7,7 @@
 ## IconTexture: Interface\AddOns\FarmTracker\Media\icon
 ## SavedVariables: FarmTrackerDB
 ## OptionalDeps: TradeSkillMaster, Auctionator, BootyBayBroker, EllesmereUI
-X-Curse-Project-ID: 1819687
+## X-Curse-Project-ID: 1819687
 # ## X-Wago-ID:
 
 # Libraries
