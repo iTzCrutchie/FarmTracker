@@ -1,12 +1,45 @@
-local addonName, ns = ...
+-- #region | Locals
+local _, ns = ...
 
 local eventFrame = CreateFrame("Frame")
+-- #endregion | Locals
+
+-- #region | Functions
+function ns:RegisterSlashCommand(cmd, handler, description, aliases)
+    local command = { name = cmd, handler = handler, description = description, aliases = aliases }
+    self.SlashCommands[cmd] = command
+    if aliases then
+        for _, alias in ipairs(aliases) do
+            self.SlashCommands[alias] = command
+        end
+    end
+end
+
+local function PrintHelp()
+    local commands = {}
+    for name, entry in pairs(ns.SlashCommands) do
+        if name == entry.name then
+            commands[#commands + 1] = name
+        end
+    end
+    table.sort(commands)
+    ns:Print(ns.L["Commands:"])
+    for _, name in ipairs(commands) do
+        local entry = ns.SlashCommands[name]
+        local label = name == "timer" and "/ft or /ft timer" or "/ft " .. name
+        local aliases = entry.aliases and " (" .. table.concat(entry.aliases, ", ") .. ")" or ""
+        DEFAULT_CHAT_FRAME:AddMessage("  |cffffff00" .. label .. "|r - " .. entry.description .. aliases)
+    end
+end
+-- #endregion | Functions
+
+-- #region | Events
 eventFrame:RegisterEvent("ADDON_LOADED")
 eventFrame:RegisterEvent("PLAYER_LOGIN")
 eventFrame:RegisterEvent("PLAYER_LOGOUT")
 
 eventFrame:SetScript("OnEvent", function(_, event, arg1)
-    if event == "ADDON_LOADED" and arg1 == addonName then
+    if event == "ADDON_LOADED" and arg1 == ns.ADDON_NAME then
         FarmTrackerDB = FarmTrackerDB or {}
         for k, v in pairs(ns.Defaults) do
             if FarmTrackerDB[k] == nil then
@@ -32,7 +65,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         end
 
         if not hasErrors then
-            ns:Print(ns.Colors.green .. "Loaded successfully. Type /ft for options." .. ns.Colors.reset)
+            ns:Print(ns.Colors.green .. "Loaded successfully. Type /ft help for commands." .. ns.Colors.reset)
         else
             ns:Print(ns.Colors.red .. "Loaded with errors." .. ns.Colors.reset)
         end
@@ -43,66 +76,21 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         end
     end
 end)
+-- #endregion | Events
 
+-- #region | Commands
 SLASH_FARMTRACKER1 = "/ft"
 SLASH_FARMTRACKER2 = "/farmtracker"
 
 SlashCmdList["FARMTRACKER"] = function(msg)
-    local cmd = string.lower(strtrim(msg or ""))
-
-    if cmd == "" or cmd == "timer" or cmd == "t" then
-        local trkMod = ns.Modules["Tracker"]
-        if trkMod and trkMod.ToggleUI then
-            trkMod:ToggleUI()
-        end
+    local cmd, rest = strtrim(msg or ""):match("^(%S*)%s*(.*)$")
+    cmd = cmd:lower()
+    if cmd == "" then cmd = "timer" end
+    local command = ns.SlashCommands[cmd]
+    if cmd == "help" or not command then
+        PrintHelp()
         return
     end
-
-    if cmd == "farms" or cmd == "farm" or cmd == "finder" then
-        local ffMod = ns.Modules["FarmFinder"]
-        if ffMod and ffMod.ToggleUI then
-            ffMod:ToggleUI()
-        end
-        return
-    end
-
-    if cmd == "history" or cmd == "hist" then
-        local histMod = ns.Modules["History"]
-        if histMod and histMod.ToggleUI then
-            histMod:ToggleUI()
-        end
-        return
-    end
-
-    if cmd == "config" or cmd == "menu" or cmd == "options" then
-        local optMod = ns.Modules["Options"]
-        if optMod and optMod.ToggleUI then
-            optMod:ToggleUI()
-        end
-        return
-    end
-
-    if cmd == "testalert" then
-        local trkMod = ns.Modules["Tracker"]
-        if trkMod and trkMod.TestDropAlert then
-            trkMod:TestDropAlert()
-        end
-        return
-    end
-
-    if cmd == "debug" then
-        local trkMod = ns.Modules["Tracker"]
-        if trkMod and trkMod.ToggleDebug then
-            trkMod:ToggleDebug()
-        end
-        return
-    end
-
-    ns:Print("Commands:")
-    DEFAULT_CHAT_FRAME:AddMessage("  |cffffff00/ft|r or |cffffff00/ft timer|r - Toggle Farm Tracker window.")
-    DEFAULT_CHAT_FRAME:AddMessage("  |cffffff00/ft farms|r - Open Farm Finder.")
-    DEFAULT_CHAT_FRAME:AddMessage("  |cffffff00/ft history|r - Open Session History.")
-    DEFAULT_CHAT_FRAME:AddMessage("  |cffffff00/ft config|r - Open Settings & Profiles.")
-    DEFAULT_CHAT_FRAME:AddMessage("  |cffffff00/ft testalert|r - Preview high-value drop alert.")
-    DEFAULT_CHAT_FRAME:AddMessage("  |cffffff00/ft debug|r - Toggle loot/coin debug output.")
+    command.handler(rest)
 end
+-- #endregion | Commands

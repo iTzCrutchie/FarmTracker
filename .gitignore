@@ -1,10 +1,24 @@
-# Lib libraries get pulled by .pkgmeta
+# Libraries pulled at build time by .pkgmeta
 /Libs
 
+# Local packager output (BigWigs release.sh)
+.release/
+
+# Local AI scripts, tooling, and test harnesses
+/Tools/
+
+# Raw image source files (WoW uses .tga / .blp)
 /Media/*.webp
 /Media/*.png
 /Media/*.jpg
-/Modules/Template.lua
 
-# Agents file for codex
+# Template / placeholder files
+/Modules/Module.lua
+/Data/Placeholder.lua
+
+# Local AI instructions (keep out of public repos)
 AGENTS.md
+
+# OS / Editor junk
+.DS_Store
+Thumbs.db

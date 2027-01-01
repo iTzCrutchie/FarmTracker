@@ -1,0 +1,10 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="Data.lua"/>
+    <Script file="Mining.lua"/>
+    <Script file="Herbalism.lua"/>
+    <Script file="Skinning.lua"/>
+    <Script file="Cloth.lua"/>
+    <Script file="Fishing.lua"/>
+    <Script file="Dungeons.lua"/>
+    <Script file="MobGrind.lua"/>
+</Ui>

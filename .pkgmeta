@@ -17,14 +17,17 @@ externals:
 enable-nolib-creation: no
 
 ignore:
+  - .github
+  - .gitignore
+  - .gitattributes
+  - .pkgmeta
+  - AGENTS.md
   - README.md
   - CHANGELOG.md
   - RELEASE_NOTES.md
-  - AGENTS.md
-  - .gitignore
-  - .github
-  - .gitattributes
-  - Modules/Template.lua
+  - Tools
+  - Data/Placeholder.lua
+  - Modules/Module.lua
   - Media/*.png
   - Media/*.jpg
   - Media/*.webp

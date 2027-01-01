@@ -6,7 +6,8 @@
 ## Category: Economy
 ## IconTexture: Interface\AddOns\FarmTracker\Media\icon
 ## SavedVariables: FarmTrackerDB
-## OptionalDeps: TradeSkillMaster, Auctionator, EllesmereUI
+## OptionalDeps: TradeSkillMaster, Auctionator, BootyBayBroker, EllesmereUI
+# ## X-Curse-Project-ID:
 
 # Libraries
 Libs\LibStub\LibStub.lua
@@ -18,23 +19,15 @@ Core\Init.lua
 Core\Utils.lua
 Core\Core.lua
 
+# Data
+Data\Data.xml
+
 # Modules
 Modules\Profiles.lua
 Modules\Pricing.lua
 Modules\LootWindow.lua
 Modules\Tracker.lua
 Modules\History.lua
-
-# Data for Farms
-Data\Data.lua
-Data\Mining.lua
-Data\Herbalism.lua
-Data\Skinning.lua
-Data\Cloth.lua
-Data\Fishing.lua
-Data\Dungeons.lua
-Data\MobGrind.lua
-
 Modules\FarmFinder.lua
 Modules\Options.lua
 Modules\EllesmereIntegration.lua

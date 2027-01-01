@@ -1,7 +1,11 @@
-local addonName, ns = ...
+-- #region | Locals
+local ADDON_NAME, ns = ...
 
-ns.AddonName = addonName
-ns.Modules   = {}
+ns.ADDON_NAME = ADDON_NAME
+ns.AddonName = ADDON_NAME
+ns.Modules = {}
+ns.SlashCommands = {}
+ns.L = setmetatable({}, { __index = function(_, key) return key end })
 
 ns.Colors = {
     prefix = "|cff00ccff[FarmTracker]|r ",
@@ -54,6 +58,7 @@ ns.Defaults = {
     compactMode        = false,
 
     -- Automation & Session Goal Bar
+    autoSwitchDungeonMode = false,
     autoPauseAFK       = true,
     autoPauseCity      = true,
     autoResume         = true,
@@ -64,7 +69,9 @@ ns.Defaults = {
     goalBarColorMode   = "solid",           -- "solid" or "completion"
     goalBarColor       = { r = 0.0, g = 0.72, b = 0.95 },
 }
+-- #endregion | Locals
 
+-- #region | Functions
 function ns:RegisterModule(name, tbl)
     self.Modules[name] = tbl
     return tbl
@@ -73,3 +80,4 @@ end
 function ns:Print(msg)
     DEFAULT_CHAT_FRAME:AddMessage(self.Colors.prefix .. tostring(msg))
 end
+-- #endregion | Functions

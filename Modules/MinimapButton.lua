@@ -1,16 +1,9 @@
-local addonName, ns = ...
+-- #region | Locals
+local _, ns = ...
 
 local mod = ns:RegisterModule("MinimapButton", {})
 ns.MinimapButton = mod
 local button = nil
-
-local function GetAddonIconPath()
-    local tocIcon = ns.Utils.GetAddonMetadata(addonName, "IconTexture")
-    if tocIcon and tocIcon ~= "" then
-        return tocIcon
-    end
-    return "Interface\\AddOns\\" .. addonName .. "\\Media\\icon"
-end
 
 local MINIMAP_SHAPES = {
     ["ROUND"]                 = { true,  true,  true,  true  },
@@ -28,6 +21,16 @@ local MINIMAP_SHAPES = {
     ["TRICORNER-BOTTOMLEFT"]  = { true,  true,  false, true  },
     ["TRICORNER-BOTTOMRIGHT"] = { true,  true,  true,  false },
 }
+-- #endregion | Locals
+
+-- #region | Functions
+local function GetAddonIconPath()
+    local tocIcon = ns.Utils.GetAddonMetadata(ns.ADDON_NAME, "IconTexture")
+    if tocIcon and tocIcon ~= "" then
+        return tocIcon
+    end
+    return "Interface\\AddOns\\" .. ns.ADDON_NAME .. "\\Media\\icon"
+end
 
 local function UpdatePosition(angle)
     if not button then return end
@@ -70,7 +73,9 @@ function mod:Refresh()
         button:Hide()
     end
 end
+-- #endregion | Functions
 
+-- #region | Events
 function mod:OnInit()
     if not ns.db.farmTimer then return end
 
@@ -150,3 +155,4 @@ function mod:OnInit()
     button = btn
     self:Refresh()
 end
+-- #endregion | Events

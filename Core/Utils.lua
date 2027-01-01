@@ -1,3 +1,4 @@
+-- #region | Locals
 local _, ns = ...
 
 local Utils = {}
@@ -22,6 +23,49 @@ local PROFESSION_NAMES = {
     [129] = "First Aid",
 }
 
+local BUILTIN_FONTS = {
+    ["Friz Quadrata TT"] = "Fonts\\FRIZQT__.TTF",
+    ["Arial Narrow"] = "Fonts\\ARIALN.TTF",
+    ["Morpheus"] = "Fonts\\MORPHEUS.TTF",
+    ["Skurri"] = "Fonts\\skurri.ttf",
+}
+
+local BUILTIN_BAR_TEXTURES = {
+    ["Blizzard"] = "Interface\\TargetingFrame\\UI-StatusBar",
+    ["Blizzard Raid"] = "Interface\\RaidFrame\\Raid-Bar-Hp-Fill",
+    ["Blizzard Skill"] = "Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar",
+    ["Flat (Solid)"] = "Interface\\Buttons\\WHITE8x8",
+}
+Utils.AH_SOURCES = {
+    { key = "AUTO",        label = ns.L["Auto (TSM / Auc / BBB)"] },
+    { key = "BBB",         label = "BootyBayBroker" },
+    { key = "TSM_MIN",     label = "TSM: Min Buyout" },
+    { key = "TSM_MARKET",  label = "TSM: Market" },
+    { key = "TSM_HIST",    label = "TSM: Historical" },
+    { key = "AUCTIONATOR", label = "Auctionator" },
+    { key = "VENDOR",      label = "Vendor Only" },
+}
+
+Utils.DE_MODES = {
+    { key = "AUTO",   label = "Auto (If Enchanter)" },
+    { key = "ALWAYS", label = "Always Use Best DE" },
+    { key = "OFF",    label = "Off" },
+}
+
+Utils.ALERT_SOUNDS = {
+    { key = "COIN",      label = "Loot Coins",     id = (SOUNDKIT and SOUNDKIT.LOOT_WINDOW_COIN_SOUND) or 120 },
+    { key = "PING",      label = "Map Ping",       id = (SOUNDKIT and SOUNDKIT.MAP_PING) or 3175 },
+    { key = "WHISPER",   label = "Whisper Chime",  id = (SOUNDKIT and SOUNDKIT.TELL_MESSAGE) or 3081 },
+    { key = "READY",     label = "Ready Check",    id = (SOUNDKIT and SOUNDKIT.READY_CHECK) or 8960 },
+    { key = "RAID_WARNING", label = "Raid Warning",   id = (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959 },
+    { key = "LEVEL_UP",     label = "Level Up",       id = (SOUNDKIT and SOUNDKIT.LEVELUP) or 888 },
+    { key = "QUEST_DONE",   label = "Quest Complete", id = (SOUNDKIT and SOUNDKIT.IG_QUEST_LIST_COMPLETE) or 878 },
+    { key = "BELL",         label = "Auction Bell",   id = (SOUNDKIT and SOUNDKIT.AUCTION_WINDOW_OPEN) or 5274 },
+    { key = "NONE",         label = "Silent (Flash Only)",         id = nil },
+}
+-- #endregion | Locals
+
+-- #region | Functions
 function Utils.GetCharacterKey()
     return UnitName("player") or "Unknown"
 end
@@ -68,15 +112,6 @@ function Utils.GetKnownProfessions()
     end
     return knownProfessions
 end
-
-local professionEvents = CreateFrame("Frame")
-professionEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
-professionEvents:RegisterEvent("CHAT_MSG_SKILL")
--- Some clients expose the legacy skill API without this event.
-pcall(professionEvents.RegisterEvent, professionEvents, "SKILL_LINES_CHANGED")
-professionEvents:SetScript("OnEvent", function()
-    knownProfessions = nil
-end)
 
 function Utils.HasProfession(profName)
     return Utils.GetKnownProfessions()[profName] ~= nil
@@ -334,7 +369,7 @@ function Utils.NotifySettingsChanged(profileApplied, repriceFarms)
     local finder = ns.Modules.FarmFinder
     if finder then
         finder:RefreshTheme()
-        if profileApplied or repriceFarms then finder:RefreshList(true) end
+        if profileApplied or repriceFarms then finder:RefreshPrices() end
     end
 
     if profileApplied then
@@ -356,20 +391,6 @@ function Utils.ParseLootedCoin(msg)
 
     return (gold * 10000) + (silver * 100) + copper
 end
-
-local BUILTIN_FONTS = {
-    ["Friz Quadrata TT"] = "Fonts\\FRIZQT__.TTF",
-    ["Arial Narrow"] = "Fonts\\ARIALN.TTF",
-    ["Morpheus"] = "Fonts\\MORPHEUS.TTF",
-    ["Skurri"] = "Fonts\\skurri.ttf",
-}
-
-local BUILTIN_BAR_TEXTURES = {
-    ["Blizzard"] = "Interface\\TargetingFrame\\UI-StatusBar",
-    ["Blizzard Raid"] = "Interface\\RaidFrame\\Raid-Bar-Hp-Fill",
-    ["Blizzard Skill"] = "Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar",
-    ["Flat (Solid)"] = "Interface\\Buttons\\WHITE8x8",
-}
 
 local function GetSharedMedia()
     return _G.LibStub and _G.LibStub("LibSharedMedia-3.0", true)
@@ -539,21 +560,6 @@ function Utils.ApplyBackdropTheme(frame, isTab, useCustomAlpha, shellOpts)
     end
 end
 
-Utils.AH_SOURCES = {
-    { key = "AUTO",        label = "Auto (TSM / Auc)" },
-    { key = "TSM_MIN",     label = "TSM: Min Buyout" },
-    { key = "TSM_MARKET",  label = "TSM: Market" },
-    { key = "TSM_HIST",    label = "TSM: Historical" },
-    { key = "AUCTIONATOR", label = "Auctionator" },
-    { key = "VENDOR",      label = "Vendor Only" },
-}
-
-Utils.DE_MODES = {
-    { key = "AUTO",   label = "Auto (If Enchanter)" },
-    { key = "ALWAYS", label = "Always Use Best DE" },
-    { key = "OFF",    label = "Off" },
-}
-
 function Utils.FormatGoldInput(copper)
     copper = math.floor(copper or 0)
     if copper <= 0 then return "0g" end
@@ -653,18 +659,6 @@ function Utils.GetSortedBlacklistItems()
 
     return items
 end
-
-Utils.ALERT_SOUNDS = {
-    { key = "COIN",      label = "Loot Coins",     id = (SOUNDKIT and SOUNDKIT.LOOT_WINDOW_COIN_SOUND) or 120 },
-    { key = "PING",      label = "Map Ping",       id = (SOUNDKIT and SOUNDKIT.MAP_PING) or 3175 },
-    { key = "WHISPER",   label = "Whisper Chime",  id = (SOUNDKIT and SOUNDKIT.TELL_MESSAGE) or 3081 },
-    { key = "READY",     label = "Ready Check",    id = (SOUNDKIT and SOUNDKIT.READY_CHECK) or 8960 },
-    { key = "RAID_WARNING", label = "Raid Warning",   id = (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959 },
-    { key = "LEVEL_UP",     label = "Level Up",       id = (SOUNDKIT and SOUNDKIT.LEVELUP) or 888 },
-    { key = "QUEST_DONE",   label = "Quest Complete", id = (SOUNDKIT and SOUNDKIT.IG_QUEST_LIST_COMPLETE) or 878 },
-    { key = "BELL",         label = "Auction Bell",   id = (SOUNDKIT and SOUNDKIT.AUCTION_WINDOW_OPEN) or 5274 },
-    { key = "NONE",         label = "Silent (Flash Only)",         id = nil },
-}
 
 function Utils.PlayDropAlertSound()
     if ns.db and ns.db.dropAlertMuted then return end
@@ -834,3 +828,15 @@ function Utils.ShowReloadPopup(message)
     reloadPopup:Show()
     reloadPopup:Raise()
 end
+-- #endregion | Functions
+
+-- #region | Events
+local professionEvents = CreateFrame("Frame")
+professionEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
+professionEvents:RegisterEvent("CHAT_MSG_SKILL")
+-- Some clients expose the legacy skill API without this event.
+pcall(professionEvents.RegisterEvent, professionEvents, "SKILL_LINES_CHANGED")
+professionEvents:SetScript("OnEvent", function()
+    knownProfessions = nil
+end)
+-- #endregion | Events

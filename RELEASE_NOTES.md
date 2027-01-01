@@ -1,9 +1,16 @@
-# [0.2.1] - 2026-12-08
+# [0.3.0] - 2027-01-01
 
 ## Added
-* Added LDB support and package Libs to be included with curseforge download to ensure the broker data loads for EllesemereUI databars, Titan Panel or any other databar addon that supports Broker Data
 
+- Repeat-run-safe automatic Dungeon Mode switching and rolling lockout countdowns.
+- BootyBayBroker auction pricing.
+- Farm Finder search, level filters, and a pinned farm benchmark.
+- History grouped by zone with multi-session farm averages.
+
+## Changed
+
+- Standardized addon load order, packaging metadata, and slash command registration.
 
 ## Fixed
-* Small visual bug with minimap button to bring inline with other addons.
-* Small visual bug with FrameStata and the different modules fighting at the same layer causing them to overlap their information making them hard to read
+
+- Keep Dungeon Mode and run statistics when stepping outside a dungeon to reset and re-enter.

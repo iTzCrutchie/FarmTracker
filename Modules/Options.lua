@@ -1,3 +1,4 @@
+-- #region | Locals
 local _, ns = ...
 
 local Utils = ns.Utils
@@ -14,7 +15,9 @@ local DROPDOWN_STYLE = {
     previewRed = 0.25, previewGreen = 0.55, previewBlue = 0.85,
     font = "Fonts\\FRIZQT__.TTF",
 }
+-- #endregion | Locals
 
+-- #region | Functions
 local function HideDropdowns()
     if dropdownMenu then dropdownMenu:Hide() end
 end
@@ -578,6 +581,7 @@ local function CreateOptionsUI()
     AddHeader("Automation")
     AddCheckbox("timerAutoStart",   "Auto-Start in Dungeon",      col1X, y)
     AddCheckbox("autoPauseAFK",     "Auto-Pause When AFK",        col2X, y); y = y - 22
+    AddCheckbox("autoSwitchDungeonMode", ns.L["Auto-Switch Dungeon Mode"], col1X, y); y = y - 22
     AddCheckbox("autoPauseCity",    "Auto-Pause in Cities",       col1X, y)
     AddCheckbox("autoResume",       "Auto-Resume After Pause",    col2X, y); y = y - 22
     AddCheckbox("autoResumeCombat", "Auto-Resume in Combat",      col1X, y); y = y - 28
@@ -724,3 +728,8 @@ function mod:ToggleUI()
         f:Raise()
     end
 end
+-- #endregion | Functions
+
+-- #region | Commands
+ns:RegisterSlashCommand("config", function() mod:ToggleUI() end, ns.L["Open Settings & Profiles."], { "menu", "options", "opt", "settings" })
+-- #endregion | Commands

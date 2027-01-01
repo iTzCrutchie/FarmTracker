@@ -1,3 +1,4 @@
+-- #region | Locals
 local _, ns = ...
 
 local Profiles = ns:RegisterModule("Profiles", {})
@@ -42,13 +43,16 @@ local PROFILE_KEYS = {
     "showTimeToLevel",
     "showBagSpace",
     "timerAutoStart",
+    "autoSwitchDungeonMode",
     "autoPauseAFK",
     "autoPauseCity",
     "autoResume",
     "autoResumeCombat",
     "globalBlacklist",
 }
+-- #endregion | Locals
 
+-- #region | Functions
 local function CloneValue(val)
     if type(val) ~= "table" then
         return val
@@ -200,8 +204,11 @@ function Profiles.DeleteProfile(profileName)
 
     return true
 end
+-- #endregion | Functions
 
+-- #region | Events
 function Profiles:OnInit()
     EnsureDB()
     Profiles.ApplyProfile(Profiles.GetActiveProfileName())
 end
+-- #endregion | Events

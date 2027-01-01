@@ -1,3 +1,4 @@
+-- #region | Locals
 local _, ns = ...
 
 local mod = ns:RegisterModule("Tracker", {})
@@ -8,6 +9,33 @@ local BASE_WIDTH     = 276
 local BROKER_PAUSED_TEXT = "|cffffaa00|||r 00:00 | 0c/hr"
 local BROKER_DISABLED_TEXT = "|cff888888Disabled|r"
 
+local state
+local lootSeq = 0
+
+local OPENABLE_CONTAINERS = {
+    [5523]  = true, [5524]  = true, [7973]  = true, [15874] = true,
+    [24476] = true, [36781] = true, [45909] = true, [52340] = true,
+}
+
+local debugMode        = false
+local uiFrame          = nil
+local ldbObj
+local activeBrokerTooltip, activeBrokerOwner
+local brokerLockoutText, lockoutTextSecond
+local hookedBrokerTooltips = setmetatable({}, { __mode = "k" })
+local postMenu         = nil
+local pendingItems     = {}
+local wasInDungeon     = false
+local autoPausedReason = nil
+local lastXP           = 0
+local lastXPMax        = 0
+local lastLevel        = 0
+local cachedFreeBagSlots = 0
+local cachedMaxLevel   = false
+local pricedAHSource, pricedVendorMode, pricedDisenchantMode, pricedBlacklist
+-- #endregion | Locals
+
+-- #region | Functions
 local function CreateDefaultSessionState()
     return {
         isRunning      = false,
@@ -29,29 +57,7 @@ local function CreateDefaultSessionState()
     }
 end
 
-local state = CreateDefaultSessionState()
-local lootSeq = 0
-
-local OPENABLE_CONTAINERS = {
-    [5523]  = true, [5524]  = true, [7973]  = true, [15874] = true,
-    [24476] = true, [36781] = true, [45909] = true, [52340] = true,
-}
-
-local debugMode        = false
-local uiFrame          = nil
-local ldbObj
-local activeBrokerTooltip, activeBrokerOwner
-local hookedBrokerTooltips = setmetatable({}, { __mode = "k" })
-local postMenu         = nil
-local pendingItems     = {}
-local wasInDungeon     = false
-local autoPausedReason = nil
-local lastXP           = 0
-local lastXPMax        = 0
-local lastLevel        = 0
-local cachedFreeBagSlots = 0
-local cachedMaxLevel   = false
-local pricedAHSource, pricedVendorMode, pricedDisenchantMode, pricedBlacklist
+state = CreateDefaultSessionState()
 
 local function DebugPrint(msg)
     if debugMode then
@@ -71,6 +77,8 @@ end
 local function ResetCurrentCharSessionState()
     local fresh = CreateDefaultSessionState()
     fresh.lastSaveTime = GetTime()
+    fresh.pinnedFarmName = state.pinnedFarmName
+    fresh.pinnedFarmID = state.pinnedFarmID
     -- Clear legacy counters when present in a saved session.
     if state.repairCopper ~= nil then fresh.repairCopper = 0 end
     if state.mobsKilled ~= nil then fresh.mobsKilled = 0 end
@@ -82,6 +90,7 @@ local function ResetCurrentCharSessionState()
         charDB[k] = v
     end
     state = charDB
+    lockoutTextSecond = nil
 end
 
 function mod:GetState()
@@ -157,20 +166,23 @@ local function RecalculateLootTotals()
     pricedBlacklist = ns.db.globalBlacklist
 end
 
-local function GetHourlyRunCount()
-    local cutoff = time() - 3600
+local function GetNextLockoutSlotRemaining(now)
+    now = now or time()
+    local cutoff = now - 3600
     local timestamps = state.runTimestamps
     local count = 0
+    local oldest
     for index, timestamp in ipairs(timestamps) do
         if timestamp > cutoff then
             count = count + 1
+            if not oldest or timestamp < oldest then oldest = timestamp end
             if count ~= index then timestamps[count] = timestamp end
         end
     end
     for index = #timestamps, count + 1, -1 do
         timestamps[index] = nil
     end
-    return count
+    return count, oldest and math.max(0, 3600 - (now - oldest)) or 0
 end
 
 local function StartNextRun()
@@ -183,6 +195,7 @@ local function StartNextRun()
         state.completedRuns = state.completedRuns + 1
         state.runCount      = state.runCount + 1
         table.insert(state.runTimestamps, time())
+        lockoutTextSecond = nil
     end
     state.runTime = 0
 end
@@ -235,6 +248,8 @@ local function ApplyFontSize()
     uiFrame.runLabel:SetFont(fontPath, fontSize, "")
     uiFrame.valModeLbl:SetFont(fontPath, fontSize, "")
     if uiFrame.compactText then uiFrame.compactText:SetFont(fontPath, fontSize + 1, "OUTLINE") end
+    uiFrame.benchmark.benchLabel:SetFont(fontPath, fontSize, "")
+    uiFrame.benchmark.benchVal:SetFont(fontPath, fontSize, "")
     if uiFrame.goalBar and uiFrame.goalBar.text then
         uiFrame.goalBar.text:SetFont(fontPath, math.max(8, fontSize - 1), "OUTLINE")
     end
@@ -275,11 +290,16 @@ end
 
 local function ApplyLayoutMode()
     if not uiFrame then return end
+    lockoutTextSecond = nil
 
     local compact     = (ns.db.compactMode == true)
     local dungeonMode = IsDungeonMode()
     local maxLvl      = cachedMaxLevel
     local fontSize    = tonumber(ns.db.timerFontSize) or BASE_FONT_SIZE
+    local showBenchmark = state.pinnedFarmName ~= nil
+    uiFrame.benchmark:SetShown(showBenchmark)
+    uiFrame.benchmark:ClearAllPoints()
+    uiFrame.benchmark:SetHeight(math.max(16, fontSize + 5))
 
     uiFrame.dungeonCheck:SetChecked(dungeonMode)
     if uiFrame.compactBtn then
@@ -310,7 +330,9 @@ local function ApplyLayoutMode()
         end
 
         uiFrame.compactText:Show()
-        uiFrame:SetHeight(math.max(52, fontSize + 38))
+        uiFrame.benchmark:SetPoint("TOPLEFT", 12, -(fontSize + 37))
+        uiFrame.benchmark:SetPoint("TOPRIGHT", -12, -(fontSize + 37))
+        uiFrame:SetHeight(math.max(52, fontSize + 38) + (showBenchmark and fontSize + 10 or 0))
         return
     end
 
@@ -397,6 +419,11 @@ local function ApplyLayoutMode()
 
     PlaceRow(uiFrame.rows.total, ns.db.showTotalGold ~= false)
     PlaceRow(uiFrame.rows.gph,   true)
+    if showBenchmark then
+        uiFrame.benchmark:SetPoint("TOPLEFT", 12, y)
+        uiFrame.benchmark:SetPoint("TOPRIGHT", -12, y)
+        y = y - rowStep
+    end
     PlaceRow(uiFrame.rows.xph,   (not maxLvl) and ns.db.showXpPerHour ~= false)
     PlaceRow(uiFrame.rows.ttl,   (not maxLvl) and ns.db.showTimeToLevel ~= false)
     PlaceRow(uiFrame.rows.bags,  ns.db.showBagSpace ~= false)
@@ -416,14 +443,29 @@ local function ApplyLayoutMode()
     if ns.LootWindow then ns.LootWindow:SetHeight(totalHeight) end
 end
 
-local function FormatHourlyLockout()
-    local runs = GetHourlyRunCount()
-    if runs >= 5 then
-        return "|cffff3333LOCKOUT! (" .. runs .. "/5)|r"
-    elseif runs == 4 then
-        return "|cffffaa00Warning (" .. runs .. "/5)|r"
-    end
-    return "|cff00ff00Safe (" .. runs .. "/5)|r"
+local function FormatHourlyLockout(now)
+    local runs, remaining = GetNextLockoutSlotRemaining(now)
+    if runs < 4 then return "|cff00ff00Safe (" .. runs .. "/5)|r" end
+    local status = runs >= 5 and "|cffff3333LOCKOUT! (5/5" or "|cffffaa00Warning (4/5"
+    return string.format("%s - Next: %02d:%02d)|r", status, math.floor(remaining / 60), remaining % 60)
+end
+
+local function GetBenchmarkComparison(gphCopper)
+    local finder = ns.Modules.FarmFinder
+    local estimate = finder and finder:GetPinnedEstimate()
+    if not estimate or estimate <= 0 then return end
+    local difference = 100 * (gphCopper / estimate - 1)
+    local color = difference >= 0 and "|cff00ff00" or "|cffffaa00"
+    return estimate, difference, color
+end
+
+local function FormatBenchmark(gphCopper)
+    local name = state.pinnedFarmName
+    if not name then return end
+    local estimate, difference, color = GetBenchmarkComparison(gphCopper)
+    if not estimate then return string.format(ns.L["vs %s: no estimate"], name) end
+    return string.format(ns.L["vs %s: %s%+.0f%%|r (est %s/hr)"], name, color, difference,
+        ns.Utils.FormatMoneyUI(estimate))
 end
 
 local function GetSessionValue(useVendor)
@@ -431,6 +473,48 @@ local function GetSessionValue(useVendor)
     local netCopper = (state.rawCopper or 0) + itemTotal
     local gphCopper = state.sessionTime >= 1 and netCopper / (state.sessionTime / 3600) or 0
     return itemTotal, netCopper, gphCopper
+end
+
+local function UpdateBenchmarkRow(row, gphCopper)
+    local name = state.pinnedFarmName
+    if row.farmName ~= name then
+        row.farmName = name
+        row.benchLabel:SetText(string.format(ns.L["vs %s:"], name))
+    end
+
+    local estimate, difference, color = GetBenchmarkComparison(gphCopper)
+    local percent = difference and math.floor(math.abs(difference) + 0.5)
+    if row.estimate == estimate and row.percent == percent and row.deltaColor == color then return end
+    row.estimate, row.percent, row.deltaColor = estimate, percent, color
+    if estimate then
+        local sign = difference < 0 and "-" or "+"
+        row.benchVal:SetText(string.format(ns.L["%s%s%d%%|r (est %s/hr)"], color, sign, percent,
+            ns.Utils.FormatMoneyUI(estimate)))
+    else
+        row.benchVal:SetText(ns.L["no estimate"])
+    end
+end
+
+local function ShowBenchmarkTooltip(row)
+    local name = state.pinnedFarmName
+    if not name then return end
+    local _, _, gphCopper = GetSessionValue(ns.Pricing.IsVendorOnlyMode())
+    local estimate, difference, color = GetBenchmarkComparison(gphCopper)
+    local money = ns.Utils.FormatMoneyUI
+
+    GameTooltip:SetOwner(row, "ANCHOR_TOP")
+    GameTooltip:SetText(name, 1, 1, 1, 1, true)
+    GameTooltip:AddDoubleLine(ns.L["Your GPH"], money(gphCopper) .. "/hr")
+    GameTooltip:AddDoubleLine(ns.L["Estimated GPH"], estimate and (money(estimate) .. "/hr") or ns.L["no estimate"])
+    if difference then
+        GameTooltip:AddDoubleLine(ns.L["Difference"], string.format("%s%+.0f%%|r", color, difference))
+    end
+    GameTooltip:AddLine(ns.L["Right-Click to unpin"], 0.65, 0.65, 0.65)
+    GameTooltip:Show()
+end
+
+local function HideBenchmarkTooltip(row)
+    if GameTooltip:GetOwner() == row then GameTooltip:Hide() end
 end
 
 local function GetRunsPerHour()
@@ -513,7 +597,10 @@ local function PopulateBrokerTooltip(tooltip)
     tooltip:AddDoubleLine(useVendor and "Items Value (Vendor)" or "Items Value (AH/DE)", Utils.FormatMoneyUI(itemTotal), 1, 1, 1, 1, 1, 1)
     tooltip:AddDoubleLine("Net Profit", Utils.FormatMoneyUI(netCopper), 1, 1, 1, 1, 1, 1)
     tooltip:AddDoubleLine("Gold/Hr", Utils.FormatMoneyUI(gphCopper) .. "/hr", 1, 1, 1, 1, 1, 1)
+    local benchmark = FormatBenchmark(gphCopper)
+    if benchmark then tooltip:AddLine(benchmark, 1, 1, 1) end
 
+    local lockoutLine
     if IsDungeonMode() then
         tooltip:AddLine(" ")
         tooltip:AddLine("Dungeon Stats", 0, 0.8, 1)
@@ -522,6 +609,10 @@ local function PopulateBrokerTooltip(tooltip)
         tooltip:AddDoubleLine("Runs / Hr:", string.format("%.1f/hr", GetRunsPerHour()), 1, 1, 1, 1, 1, 1)
         tooltip:AddDoubleLine("Fastest Run:", Utils.FormatTime(state.fastestRunTime), 1, 1, 1, 1, 1, 1)
         tooltip:AddDoubleLine("Hourly Lockout:", FormatHourlyLockout(), 1, 1, 1, 1, 1, 1)
+        local name = tooltip.GetName and tooltip:GetName()
+        if name and tooltip.NumLines then
+            lockoutLine = _G[name .. "TextRight" .. tooltip:NumLines()]
+        end
     end
 
     AddBrokerLootFeed(tooltip, useVendor)
@@ -533,22 +624,23 @@ local function PopulateBrokerTooltip(tooltip)
     tooltip:AddDoubleLine("Right-Click:", "Open Settings", 0, 0.8, 1, 0.85, 0.85, 0.85)
     tooltip:AddDoubleLine("Ctrl + Right-Click:", "Open Farm Finder", 0, 0.8, 1, 0.85, 0.85, 0.85)
     tooltip:AddDoubleLine("Shift + Right-Click:", "Open Session History", 0, 0.8, 1, 0.85, 0.85, 0.85)
+    return lockoutLine
 end
 
 local function ClearActiveBrokerTooltip(tooltip)
     if activeBrokerTooltip == tooltip then
-        activeBrokerTooltip, activeBrokerOwner = nil, nil
+        activeBrokerTooltip, activeBrokerOwner, brokerLockoutText = nil, nil, nil
     end
 end
 
 local function ShowBrokerTooltip(tooltip)
-    PopulateBrokerTooltip(tooltip)
+    local lockoutLine = PopulateBrokerTooltip(tooltip)
 
     -- Static tooltip adapters can still render the feed when first hovered.
-    activeBrokerTooltip, activeBrokerOwner = nil, nil
+    activeBrokerTooltip, activeBrokerOwner, brokerLockoutText = nil, nil, nil
     local owner = tooltip.GetOwner and tooltip:GetOwner()
     if not (owner and tooltip.IsShown and tooltip.ClearLines and tooltip.Show) then return end
-    activeBrokerTooltip, activeBrokerOwner = tooltip, owner
+    activeBrokerTooltip, activeBrokerOwner, brokerLockoutText = tooltip, owner, lockoutLine
     if tooltip.HookScript and not hookedBrokerTooltips[tooltip] then
         tooltip:HookScript("OnHide", ClearActiveBrokerTooltip)
         hookedBrokerTooltips[tooltip] = true
@@ -566,8 +658,23 @@ local function RefreshBrokerTooltip(key, owner)
     if owner and owner ~= activeBrokerOwner then return end
 
     tooltip:ClearLines()
-    PopulateBrokerTooltip(tooltip)
+    brokerLockoutText = PopulateBrokerTooltip(tooltip)
     tooltip:Show()
+end
+
+local function UpdateLockoutCountdown()
+    local row = uiFrame and uiFrame:IsShown() and uiFrame.rows.lockout.val
+    if row and not row:IsShown() then row = nil end
+    if not row and not brokerLockoutText then return end
+    local now = time()
+    if now == lockoutTextSecond then return end
+    lockoutTextSecond = now
+    local label = FormatHourlyLockout(now)
+    if row then row:SetText(label) end
+    if brokerLockoutText and activeBrokerTooltip:IsShown()
+        and activeBrokerTooltip:GetOwner() == activeBrokerOwner then
+        brokerLockoutText:SetText(label)
+    end
 end
 
 local function UpdateDisplay()
@@ -584,6 +691,7 @@ local function UpdateDisplay()
     local sessionText = Utils.FormatTime(state.sessionTime)
     local gphText = Utils.FormatMoneyUI(gphCopper) .. "/hr"
     UpdateBrokerText(sessionText, gphText)
+    UpdateLockoutCountdown()
     if not shown then return end
 
     local xph       = 0
@@ -602,8 +710,6 @@ local function UpdateDisplay()
     uiFrame.rows.lastRun.val:SetText(Utils.FormatTime(state.lastRunTime))
     uiFrame.rows.fastRun.val:SetText(state.fastestRunTime and ("|cff00ff00" .. Utils.FormatTime(state.fastestRunTime) .. "|r") or "--:--")
 
-    uiFrame.rows.lockout.val:SetText(FormatHourlyLockout())
-
     uiFrame.rows.raw.val:SetText(Utils.FormatMoneyUI(state.rawCopper))
     uiFrame.rows.vendor.val:SetText(Utils.FormatMoneyUI(state.vendorCopper))
     uiFrame.rows.ah.val:SetText(Utils.FormatMoneyUI(state.ahCopper))
@@ -618,6 +724,7 @@ local function UpdateDisplay()
 
     uiFrame.rows.total.val:SetText(Utils.FormatMoneyUI(netCopper))
     uiFrame.rows.gph.val:SetText(gphText)
+    if state.pinnedFarmName then UpdateBenchmarkRow(uiFrame.benchmark, gphCopper) end
     uiFrame.rows.xph.val:SetText("|cffc080ff" .. Utils.FormatXP(xph) .. "/hr|r")
 
     if xph > 0 and not cachedMaxLevel then
@@ -1085,6 +1192,31 @@ local function CreateTimerUI()
     compactText:Hide()
     f.compactText = compactText
 
+    local benchmark = CreateFrame("Button", nil, f)
+    benchmark:RegisterForClicks("RightButtonUp")
+    local benchVal = benchmark:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    benchVal:SetPoint("RIGHT", benchmark, "RIGHT")
+    benchVal:SetJustifyH("RIGHT")
+    benchVal:SetWordWrap(false)
+    benchVal:SetText(ns.L["no estimate"])
+    benchmark.benchVal = benchVal
+
+    local benchLabel = benchmark:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    benchLabel:SetPoint("LEFT", benchmark, "LEFT")
+    benchLabel:SetPoint("RIGHT", benchVal, "LEFT", -6, 0)
+    benchLabel:SetJustifyH("LEFT")
+    benchLabel:SetWordWrap(false)
+    benchmark.benchLabel = benchLabel
+
+    benchmark:SetScript("OnEnter", ShowBenchmarkTooltip)
+    benchmark:SetScript("OnLeave", HideBenchmarkTooltip)
+    benchmark:SetScript("OnHide", HideBenchmarkTooltip)
+    benchmark:SetScript("OnClick", function()
+        local finder = ns.Modules.FarmFinder
+        if finder then finder:UnpinFarm() end
+    end)
+    f.benchmark = benchmark
+
     local sessionLabel = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     sessionLabel:SetText("|cffaaaaaaSession Total|r")
     f.sessionLabel = sessionLabel
@@ -1168,11 +1300,13 @@ local function CreateTimerUI()
     valModeBtn:SetText("|cff00ccffAH + Raw|r")
     valModeBtn:SetScript("OnClick", function()
         if not ns.Pricing.HasAnyAHAddon() then
-            ns:Print("Install TradeSkillMaster or Auctionator to enable AH valuation. Using Vendor + Raw.")
+            ns:Print("Install TradeSkillMaster, Auctionator, or BootyBayBroker to enable AH valuation. Using Vendor + Raw.")
             return
         end
         ns.db.timerVendorOnly = not ns.db.timerVendorOnly
         RecalculateLootTotals()
+        local finder = ns.Modules.FarmFinder
+        if finder then finder:RefreshPrices() end
         UpdateDisplay()
         if ns.LootWindow then ns.LootWindow:UpdateList() end
     end)
@@ -1285,6 +1419,12 @@ function mod:OnLootBlacklistChanged()
     if ns.EllesmereIntegration and ns.EllesmereIntegration.InvalidateConfigCache then
         ns.EllesmereIntegration:InvalidateConfigCache()
     end
+end
+
+function mod:RefreshBenchmark()
+    if uiFrame then ApplyLayoutMode() end
+    UpdateDisplay()
+    RefreshBrokerTooltip()
 end
 
 local function CheckEnabled()
@@ -1408,10 +1548,30 @@ function mod:ToggleUI()
     end
 end
 
+local function ApplyAutomaticMode(dungeonMode)
+    if IsDungeonMode() == dungeonMode then return end
+    ns.db.timerDungeonMode = dungeonMode
+    ApplyLayoutMode()
+    UpdateDisplay()
+    RefreshBrokerTooltip()
+end
+
+local function CheckOpenWorldActivity()
+    if ns.db.autoSwitchDungeonMode and state.lastDungeonExitTime
+        and time() - state.lastDungeonExitTime > 180 and not IsInInstance() then
+        state.lastDungeonExitTime, state.lastDungeonEntranceZone = nil, nil
+        ApplyAutomaticMode(false)
+    end
+end
+
 function mod:ToggleStartPause()
     if not CheckEnabled() then return end
     autoPausedReason = nil
     state.isRunning  = not state.isRunning
+    if state.isRunning and state.sessionTime == 0 and ns.db.autoSwitchDungeonMode and not IsInInstance() then
+        state.lastDungeonExitTime, state.lastDungeonEntranceZone = nil, nil
+        ApplyAutomaticMode(false)
+    end
     if state.isRunning then state.lastSaveTime = GetTime() end
     UpdateDisplay()
 end
@@ -1449,6 +1609,25 @@ local function CheckAutoStartDungeon()
     local inInstance, instanceType = IsInInstance()
     local isDungeon = inInstance and (instanceType == "party")
 
+    if ns.db.autoSwitchDungeonMode then
+        if isDungeon then
+            state.lastDungeonExitTime, state.lastDungeonEntranceZone = nil, nil
+            ApplyAutomaticMode(true)
+        elseif not inInstance then
+            local zone = GetRealZoneText()
+            if wasInDungeon then
+                state.lastDungeonExitTime = time()
+                state.lastDungeonEntranceZone = zone
+            elseif state.lastDungeonEntranceZone and zone and zone ~= state.lastDungeonEntranceZone
+                and not IsResting() then
+                state.lastDungeonExitTime, state.lastDungeonEntranceZone = nil, nil
+                ApplyAutomaticMode(false)
+            end
+        end
+    else
+        state.lastDungeonExitTime, state.lastDungeonEntranceZone = nil, nil
+    end
+
     if isDungeon and not wasInDungeon then
         if IsDungeonMode() and ns.db.timerAutoStart and not state.isRunning then
             autoPausedReason   = nil
@@ -1467,7 +1646,9 @@ local function CheckAutoStartDungeon()
 
     wasInDungeon = isDungeon
 end
+-- #endregion | Functions
 
+-- #region | Events
 function mod:OnInit()
     RegisterBroker()
     if not ldbObj and not ns.db.farmTimer then return end
@@ -1481,6 +1662,8 @@ function mod:OnInit()
     end
 
     InitSavedState()
+    local finder = ns.Modules.FarmFinder
+    if finder then finder:RefreshPinnedEstimate() end
     lastXP    = UnitXP("player") or 0
     lastXPMax = UnitXPMax("player") or 0
     lastLevel = UnitLevel("player") or 1
@@ -1489,14 +1672,20 @@ function mod:OnInit()
 
     local accum = 0
     tracker:SetScript("OnUpdate", function(_, dt)
-        if not state.isRunning then return end
-        state.sessionTime = state.sessionTime + dt
-        if IsDungeonMode() then state.runTime = state.runTime + dt end
+        if state.isRunning then
+            state.sessionTime = state.sessionTime + dt
+            if IsDungeonMode() then state.runTime = state.runTime + dt end
+        elseif not brokerLockoutText and not (uiFrame:IsShown() and uiFrame.rows.lockout.val:IsShown()) then
+            return
+        end
         accum = accum + dt
-        if accum >= 0.2 then
-            accum = 0
+        if accum < 0.2 then return end
+        accum = 0
+        if state.isRunning then
             state.lastSaveTime = GetTime()
             UpdateDisplay()
+        else
+            UpdateLockoutCountdown()
         end
     end)
     tracker:RegisterEvent("CHAT_MSG_MONEY")
@@ -1505,11 +1694,11 @@ function mod:OnInit()
     tracker:RegisterEvent("GET_ITEM_INFO_RECEIVED")
     tracker:RegisterEvent("PLAYER_ENTERING_WORLD")
     tracker:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+    tracker:RegisterEvent("PLAYER_UPDATE_RESTING")
     tracker:RegisterEvent("PLAYER_XP_UPDATE")
     tracker:RegisterEvent("PLAYER_LEVEL_UP")
     tracker:RegisterEvent("BAG_UPDATE_DELAYED")
     tracker:RegisterEvent("PLAYER_FLAGS_CHANGED")
-    tracker:RegisterEvent("PLAYER_UPDATE_RESTING")
     tracker:RegisterEvent("PLAYER_REGEN_DISABLED")
     tracker:RegisterEvent("PLAYER_LOGOUT")
 
@@ -1547,6 +1736,7 @@ function mod:OnInit()
             end
 
         elseif event == "PLAYER_UPDATE_RESTING" then
+            if not IsResting() and state.lastDungeonEntranceZone then CheckAutoStartDungeon() end
             if state.isRunning and ns.db.autoPauseCity and IsResting() then
                 state.isRunning  = false
                 autoPausedReason = "CITY"
@@ -1561,6 +1751,7 @@ function mod:OnInit()
             end
 
         elseif event == "PLAYER_REGEN_DISABLED" then
+            CheckOpenWorldActivity()
             if not state.isRunning and autoPausedReason and ns.db.autoResumeCombat then
                 state.isRunning    = true
                 state.lastSaveTime = GetTime()
@@ -1604,9 +1795,10 @@ function mod:OnInit()
 
         elseif event == "CHAT_MSG_MONEY" and arg1 then
             if debugMode then DebugPrint("CHAT_MSG_MONEY: " .. tostring(arg1)) end
-            if not state.isRunning then return end
             local copper = ns.Utils.ParseLootedCoin(arg1)
             if copper > 0 then
+                CheckOpenWorldActivity()
+                if not state.isRunning then return end
                 state.rawCopper = state.rawCopper + copper
                 UpdateDisplay()
             end
@@ -1629,15 +1821,14 @@ function mod:OnInit()
 
         elseif event == "CHAT_MSG_LOOT" and arg1 then
             if debugMode then DebugPrint("CHAT_MSG_LOOT: " .. gsub(tostring(arg1), "|", "||")) end
-            if not state.isRunning then return end
-
             local lootMsg = arg1
+            local isCraft = string.find(lootMsg, "You create:", 1, true)
             local isSelfLoot = string.find(lootMsg, "You receive loot:", 1, true)
                 or string.find(lootMsg, "You receive item:", 1, true)
                 or string.find(lootMsg, "You loot", 1, true)
-                or string.find(lootMsg, "You create:", 1, true)
-
-            if not isSelfLoot then return end
+            if not isSelfLoot and not isCraft then return end
+            if isSelfLoot then CheckOpenWorldActivity() end
+            if not state.isRunning then return end
 
             local itemID = tonumber(string.match(lootMsg, "|Hitem:(%d+)"))
             if not itemID then return end
@@ -1647,3 +1838,10 @@ function mod:OnInit()
         end
     end)
 end
+-- #endregion | Events
+
+-- #region | Commands
+ns:RegisterSlashCommand("timer", function() mod:ToggleUI() end, ns.L["Toggle Farm Tracker window."], { "t" })
+ns:RegisterSlashCommand("debug", function() mod:ToggleDebug() end, ns.L["Toggle loot/coin debug output."])
+ns:RegisterSlashCommand("testalert", function() mod:TestDropAlert() end, ns.L["Preview high-value drop alert."])
+-- #endregion | Commands

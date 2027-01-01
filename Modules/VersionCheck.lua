@@ -1,4 +1,5 @@
-local addonName, ns = ...
+-- #region | Locals
+local _, ns = ...
 
 local mod = ns:RegisterModule("VersionCheck", {})
 
@@ -6,7 +7,9 @@ local PREFIX = "FarmTracker"
 local alertedThisSession = false
 local lastBroadcast = 0
 local localVersion
+-- #endregion | Locals
 
+-- #region | Functions
 local function IsNewerVersion(remoteVer, localVer)
     local r1, r2, r3 = string.match(remoteVer or "", "(%d+)%.(%d+)%.(%d+)")
     local l1, l2, l3 = string.match(localVer or "", "(%d+)%.(%d+)%.(%d+)")
@@ -44,7 +47,9 @@ local function BroadcastVersion()
         SendVersion("PARTY")
     end
 end
+-- #endregion | Functions
 
+-- #region | Events
 function mod:OnInit()
     if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
         C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
@@ -52,7 +57,7 @@ function mod:OnInit()
         RegisterAddonMessagePrefix(PREFIX)
     end
 
-    localVersion = ns.Utils.GetAddonMetadata(addonName, "Version") or "0.0.0"
+    localVersion = ns.Utils.GetAddonMetadata(ns.ADDON_NAME, "Version") or "0.0.0"
 
     local f = CreateFrame("Frame")
     f:RegisterEvent("CHAT_MSG_ADDON")
@@ -79,3 +84,4 @@ function mod:OnInit()
         end
     end)
 end
+-- #endregion | Events

@@ -1,5 +1,8 @@
+-- #region | Locals
 local _, ns = ...
+-- #endregion | Locals
 
+-- #region | Functions
 -- Dungeon and loot IDs are from ForeverDungeonJournal's WoW Forever data.
 -- The journal lists sources and quality, with bind text for some items, but no numeric rates
 -- for these drops. Boss gear uses a conservative share of its equipment pool. Blueprint,
@@ -8,8 +11,8 @@ local _, ns = ...
 
 -- Lower-Level Dungeons
 
--- Levels 13-18
 ns:RegisterBuiltInFarm({
+    minLevel = 13, maxLevel = 18,
     name = "Ragefire Chasm",
     zone = "Ragefire Chasm",
     category = "Dungeon",
@@ -25,8 +28,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 15-24
 ns:RegisterBuiltInFarm({
+    minLevel = 15, maxLevel = 24,
     name = "Wailing Caverns",
     zone = "Wailing Caverns",
     category = "Dungeon",
@@ -44,8 +47,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 17-26
 ns:RegisterBuiltInFarm({
+    minLevel = 17, maxLevel = 26,
     name = "The Deadmines",
     zone = "The Deadmines",
     category = "Dungeon",
@@ -63,8 +66,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 20-30
 ns:RegisterBuiltInFarm({
+    minLevel = 20, maxLevel = 30,
     name = "Shadowfang Keep",
     zone = "Shadowfang Keep",
     category = "Dungeon",
@@ -82,8 +85,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 24-32
 ns:RegisterBuiltInFarm({
+    minLevel = 24, maxLevel = 32,
     name = "Blackfathom Deeps",
     zone = "Blackfathom Deeps",
     category = "Dungeon",
@@ -100,8 +103,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 24-32
 ns:RegisterBuiltInFarm({
+    minLevel = 24, maxLevel = 32,
     name = "The Stockade",
     zone = "The Stockade",
     category = "Dungeon",
@@ -119,8 +122,8 @@ ns:RegisterBuiltInFarm({
 
 -- Mid-Level Dungeons
 
--- Levels 29-38
 ns:RegisterBuiltInFarm({
+    minLevel = 29, maxLevel = 38,
     name = "Gnomeregan",
     zone = "Gnomeregan",
     category = "Dungeon",
@@ -136,8 +139,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 29-38
 ns:RegisterBuiltInFarm({
+    minLevel = 29, maxLevel = 38,
     name = "Razorfen Kraul",
     zone = "Razorfen Kraul",
     category = "Dungeon",
@@ -153,8 +156,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 33-41
 ns:RegisterBuiltInFarm({
+    minLevel = 33, maxLevel = 41,
     name = "Scarlet Monastery (Library)",
     zone = "Scarlet Monastery",
     category = "Dungeon",
@@ -171,8 +174,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 36-44
 ns:RegisterBuiltInFarm({
+    minLevel = 36, maxLevel = 44,
     name = "Scarlet Monastery (Armory)",
     zone = "Scarlet Monastery",
     category = "Dungeon",
@@ -188,8 +191,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 38-46
 ns:RegisterBuiltInFarm({
+    minLevel = 38, maxLevel = 46,
     name = "Scarlet Monastery (Cathedral)",
     zone = "Scarlet Monastery",
     category = "Dungeon",
@@ -205,8 +208,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 37-46
 ns:RegisterBuiltInFarm({
+    minLevel = 37, maxLevel = 46,
     name = "Razorfen Downs",
     zone = "Razorfen Downs",
     category = "Dungeon",
@@ -222,8 +225,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 41-51
 ns:RegisterBuiltInFarm({
+    minLevel = 41, maxLevel = 51,
     name = "Uldaman",
     zone = "Uldaman",
     category = "Dungeon",
@@ -240,8 +243,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 44-54
 ns:RegisterBuiltInFarm({
+    minLevel = 44, maxLevel = 54,
     name = "Zul'Farrak (Graveyard Solo)",
     zone = "Zul'Farrak",
     category = "Dungeon",
@@ -256,8 +259,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 46-55
 ns:RegisterBuiltInFarm({
+    minLevel = 46, maxLevel = 55,
     name = "Maraudon (Princess + Rotgrip + Gizlock)",
     zone = "Maraudon",
     category = "Dungeon",
@@ -282,8 +285,8 @@ ns:RegisterBuiltInFarm({
 
 -- High-Level Dungeons
 
--- Levels 54-60
 ns:RegisterBuiltInFarm({
+    minLevel = 54, maxLevel = 60,
     name = "DM East (Lashers — No Profs)",
     zone = "Dire Maul",
     category = "Dungeon",
@@ -297,8 +300,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 50-60
 ns:RegisterBuiltInFarm({
+    minLevel = 50, maxLevel = 60,
     name = "Sunken Temple",
     zone = "Sunken Temple",
     category = "Dungeon",
@@ -314,8 +317,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 52-60
 ns:RegisterBuiltInFarm({
+    minLevel = 52, maxLevel = 60,
     name = "Blackrock Depths (Workshop & Flamelash)",
     zone = "Blackrock Depths",
     category = "Dungeon",
@@ -333,8 +336,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 58-60
 ns:RegisterBuiltInFarm({
+    minLevel = 58, maxLevel = 60,
     name = "Stratholme Live (Orb Run — 5-Man Split)",
     zone = "Stratholme",
     category = "Dungeon",
@@ -351,8 +354,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 58-60
 ns:RegisterBuiltInFarm({
+    minLevel = 58, maxLevel = 60,
     name = "Scholomance",
     zone = "Scholomance",
     category = "Dungeon",
@@ -372,8 +375,8 @@ ns:RegisterBuiltInFarm({
 
 -- WoW Forever Exclusive Dungeons
 
--- Levels 13-20
 ns:RegisterBuiltInFarm({
+    minLevel = 13, maxLevel = 20,
     name = "Hall of Thanes",
     zone = "Hall of Thanes",
     continent = "Eastern Kingdoms",
@@ -389,8 +392,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 15-22
 ns:RegisterBuiltInFarm({
+    minLevel = 15, maxLevel = 22,
     name = "Ruins of Lordaeron",
     zone = "Ruins of Lordaeron",
     continent = "Eastern Kingdoms",
@@ -407,8 +410,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 26-33
 ns:RegisterBuiltInFarm({
+    minLevel = 26, maxLevel = 33,
     name = "Excavation Site: Wetlands",
     zone = "Excavation Site: Wetlands",
     continent = "Eastern Kingdoms",
@@ -426,8 +429,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 28-35
 ns:RegisterBuiltInFarm({
+    minLevel = 28, maxLevel = 35,
     name = "City of Dalaran",
     zone = "City of Dalaran",
     continent = "Eastern Kingdoms",
@@ -445,8 +448,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 35-42
 ns:RegisterBuiltInFarm({
+    minLevel = 35, maxLevel = 42,
     name = "The Drowned City",
     zone = "The Drowned City",
     continent = "Eastern Kingdoms",
@@ -464,8 +467,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 40-47
 ns:RegisterBuiltInFarm({
+    minLevel = 40, maxLevel = 47,
     name = "Krol'dok Stronghold",
     zone = "Krol'dok Stronghold",
     continent = "Eastern Kingdoms",
@@ -482,8 +485,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 48-55
 ns:RegisterBuiltInFarm({
+    minLevel = 48, maxLevel = 55,
     name = "Alcaz Prison",
     zone = "Alcaz Prison",
     continent = "Kalimdor",
@@ -501,8 +504,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 55-60
 ns:RegisterBuiltInFarm({
+    minLevel = 55, maxLevel = 60,
     name = "Blackmaw Hold",
     zone = "Blackmaw Hold",
     continent = "Kalimdor",
@@ -520,8 +523,8 @@ ns:RegisterBuiltInFarm({
     },
 })
 
--- Levels 58-60
 ns:RegisterBuiltInFarm({
+    minLevel = 58, maxLevel = 60,
     name = "Shaper's Terrace",
     zone = "Shaper's Terrace",
     continent = "Kalimdor",
@@ -539,3 +542,4 @@ ns:RegisterBuiltInFarm({
         { id = 252938, chance = 0.05, qty = 1 }, -- Pattern: Blue Dragonscale Helm
     },
 })
+-- #endregion | Functions

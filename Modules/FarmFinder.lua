@@ -1,3 +1,4 @@
+-- #region | Locals
 local _, ns = ...
 
 local mod = ns:RegisterModule("FarmFinder", {})
@@ -111,7 +112,21 @@ local activeFilter    = "ALL"
 local sortBy          = "gph"   -- "zone", "category", "gph"
 local sortAsc         = false
 local refreshQueued   = false
+local searchText = ""
+local levelFilter = 1
+local pinnedEstimate
+local LEVEL_FILTERS = {
+    { label = ns.L["All Levels"] },
+    { label = ns.L["My Level (±5)"] },
+    { label = "1–29", minLevel = 1, maxLevel = 29 },
+    { label = "30–39", minLevel = 30, maxLevel = 39 },
+    { label = "40–49", minLevel = 40, maxLevel = 49 },
+    { label = "50–55", minLevel = 50, maxLevel = 55 },
+    { label = "56–60", minLevel = 56, maxLevel = 60 },
+}
+-- #endregion | Locals
 
+-- #region | Functions
 local function GetFarmContinent(farm)
     if farm.continent and farm.continent ~= "" then
         return farm.continent
@@ -146,7 +161,7 @@ local function ExportFarmString(farm)
         "FT1:" .. SanitizeField(farm.name),
         SanitizeField(farm.zone),
         SanitizeField(farm.category or "Other"),
-        tostring(math.floor(farm.rawGphCopper or 0)),
+        tostring(farm.rawGphCopper or 0),
         table.concat(itemParts, ","),
         SanitizeField(farm.route or ""),
     }, "|")
@@ -242,6 +257,68 @@ local function EvaluateFarmGPH(farm, auctionPrices, vendorPrices)
     return totalGph, breakdown, rawGph
 end
 
+local function IsPinned(farm)
+    local state = ns.Tracker:GetState()
+    if farm.isBuiltIn then return state.pinnedFarmName == farm.name and not state.pinnedFarmID end
+    return farm.benchmarkID ~= nil and state.pinnedFarmID == farm.benchmarkID
+end
+
+function mod:GetPinnedEstimate()
+    return pinnedEstimate
+end
+
+function mod:RefreshPinnedEstimate()
+    local estimate
+    if ns.Tracker:GetState().pinnedFarmName then
+        for _, farm in ipairs(ns.BuiltInFarms) do
+            if IsPinned(farm) then estimate = EvaluateFarmGPH(farm, {}, {}); break end
+        end
+        if not estimate then
+            for _, farm in ipairs(EnsureFarmsDB()) do
+                if IsPinned(farm) then estimate = EvaluateFarmGPH(farm, {}, {}); break end
+            end
+        end
+    end
+    if pinnedEstimate ~= estimate then
+        pinnedEstimate = estimate
+        ns.Tracker:RefreshBenchmark()
+    end
+end
+
+function mod:UnpinFarm()
+    local state = ns.Tracker:GetState()
+    state.pinnedFarmName, state.pinnedFarmID = nil, nil
+    pinnedEstimate = nil
+    ns.Tracker:RefreshBenchmark()
+    self:RefreshPrices()
+end
+
+local function TogglePinnedFarm(data)
+    local farm = data.farm
+    if IsPinned(farm) then mod:UnpinFarm(); return end
+    if not farm.isBuiltIn and not farm.benchmarkID then
+        local db = ns.db
+        db.nextFarmBenchmarkID = (db.nextFarmBenchmarkID or 0) + 1
+        farm.benchmarkID = db.nextFarmBenchmarkID
+    end
+    local state = ns.Tracker:GetState()
+    state.pinnedFarmName = farm.name
+    state.pinnedFarmID = farm.benchmarkID
+    pinnedEstimate = data.gph
+    ns.Tracker:RefreshBenchmark()
+    mod:RefreshList()
+end
+
+local function GetFarmLevels(farm)
+    local low, high = tonumber(farm.minLevel), tonumber(farm.maxLevel)
+    if not low and not high then
+        low, high = (farm.name or ""):lower():gsub("–", "-"):match("%(lv%s+(%d+)%s*%-%s*(%d+)%)")
+        low, high = tonumber(low), tonumber(high)
+    end
+    if low and high then return math.min(low, high), math.max(low, high) end
+    return low or high, high or low
+end
+
 local function UpdateSortHeaderLabels()
     if not finderFrame or not finderFrame.sortHeaders then return end
     local arrow = sortAsc and " ^" or " v"
@@ -267,6 +344,12 @@ function mod:RefreshList(themeApplied)
     local customFarms = EnsureFarmsDB()
     local scored      = {}
     local auctionPrices, vendorPrices = {}, {}
+    local bracket = LEVEL_FILTERS[levelFilter]
+    local minLevel, maxLevel = bracket.minLevel, bracket.maxLevel
+    if levelFilter == 2 then
+        local playerLevel = UnitLevel("player") or 1
+        minLevel, maxLevel = playerLevel - 5, playerLevel + 5
+    end
 
     local function AddFarms(list, isCustom)
         if type(list) ~= "table" then return end
@@ -283,7 +366,12 @@ function mod:RefreshList(themeApplied)
             local contMatch = (activeContinent == "ALL") or (GetFarmContinent(farm) == activeContinent)
             local profMatch = not knownOnly or not PROFESSION_CATEGORIES[farm.category] or knownProfs[farm.category]
 
-            if catMatch and contMatch and profMatch then
+            local low, high = GetFarmLevels(farm)
+            local levelMatch = not minLevel or (low and low <= maxLevel and high >= minLevel)
+            local searchMatch = searchText == "" or (farm.name or ""):lower():find(searchText, 1, true)
+                or (farm.zone or ""):lower():find(searchText, 1, true)
+                or (farm.category or "Other"):lower():find(searchText, 1, true)
+            if catMatch and contMatch and profMatch and levelMatch and searchMatch then
                 local gph, breakdown, rawGph = EvaluateFarmGPH(farm, auctionPrices, vendorPrices)
                 table.insert(scored, {
                     index     = idx,
@@ -330,6 +418,7 @@ function mod:RefreshList(themeApplied)
         else
             finderFrame.emptyText:SetText("No farms match the current filters.")
         end
+        finderFrame.emptyText:SetText(ns.L["No farms match the current filters."])
         finderFrame.emptyText:Show()
     else
         finderFrame.emptyText:Hide()
@@ -345,6 +434,7 @@ function mod:RefreshList(themeApplied)
             local bg = row:CreateTexture(nil, "BACKGROUND")
             bg:SetAllPoints()
             bg:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.04 or 0.0)
+            row.bg = bg
 
             local hl = row:CreateTexture(nil, "HIGHLIGHT")
             hl:SetAllPoints()
@@ -358,7 +448,7 @@ function mod:RefreshList(themeApplied)
             delBtn:SetScript("OnClick", function(self)
                 local data = self:GetParent().scoredData
                 table.remove(EnsureFarmsDB(), data.index)
-                mod:RefreshList()
+                if IsPinned(data.farm) then mod:UnpinFarm() else mod:RefreshList() end
             end)
             row.delBtn = delBtn
 
@@ -384,8 +474,15 @@ function mod:RefreshList(themeApplied)
             end)
             row.routeBtn = routeBtn
 
+            local pinBtn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+            pinBtn:SetSize(48, 18)
+            pinBtn:SetPoint("RIGHT", routeBtn, "LEFT", -4, 0)
+            pinBtn:SetNormalFontObject("GameFontHighlightSmall")
+            pinBtn:SetScript("OnClick", function(self) TogglePinnedFarm(self:GetParent().scoredData) end)
+            row.pinBtn = pinBtn
+
             local gphTxt = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            gphTxt:SetPoint("RIGHT", routeBtn, "LEFT", -8, 0)
+            gphTxt:SetPoint("RIGHT", pinBtn, "LEFT", -8, 0)
             gphTxt:SetWidth(92)
             gphTxt:SetJustifyH("RIGHT")
             row.gphTxt = gphTxt
@@ -412,6 +509,8 @@ function mod:RefreshList(themeApplied)
                 GameTooltip:AddLine(string.format("|cff00ccff%s|r  |cffaaaaaa(%s)|r%s", fm.name or "Farm", fm.zone or "Unknown", tag), 1, 1, 1)
                 GameTooltip:AddDoubleLine("Continent:", GetFarmContinent(fm), 0.7, 0.7, 0.7, 1, 1, 1)
                 GameTooltip:AddDoubleLine("Category:", fm.category or "Other", 0.7, 0.7, 0.7, 1, 1, 1)
+                local low, high = GetFarmLevels(fm)
+                if low then GameTooltip:AddDoubleLine(ns.L["Levels"], low .. "–" .. high) end
                 GameTooltip:AddDoubleLine("|cff00ccffLive Est. Gold / Hr:|r", Utils.FormatMoneyUI(d.gph) .. "/hr", 0, 0.8, 1, 1, 1, 1)
                 GameTooltip:AddLine(" ")
                 local runsPerHr = tonumber(fm.runsPerHour) or 0
@@ -449,6 +548,10 @@ function mod:RefreshList(themeApplied)
 
         local fm = data.farm
         row.scoredData = data
+        local pinned = IsPinned(fm)
+        if pinned then row.bg:SetColorTexture(0.1, 0.55, 0.4, 0.35)
+        else row.bg:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.04 or 0.0) end
+        row.pinBtn:SetText(pinned and ns.L["Unpin"] or ns.L["Pin"])
 
         local prefix = data.isCustom and "|cff00ff00*|r " or ""
         row.nameTxt:SetText(string.format("%s%s |cffaaaaaa(%s)|r", prefix, fm.name or "Farm", fm.zone or ""))
@@ -624,6 +727,10 @@ function mod:PromptSaveFromHistory(entry)
         routeBox:SetAutoFocus(false)
         sf.routeBox = routeBox
 
+        local yields = sf:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        yields:SetPoint("TOPLEFT", 14, -166)
+        sf.yields = yields
+
         local saveBtn = CreateFrame("Button", nil, sf, "UIPanelButtonTemplate")
         saveBtn:SetSize(100, 22)
         saveBtn:SetPoint("BOTTOMLEFT", 14, 12)
@@ -645,23 +752,26 @@ function mod:PromptSaveFromHistory(entry)
     saveFrame.routeBox:SetText("")
     saveFrame.SelectCat(entry.dungeonMode and "Dungeon" or "Mob Grind")
 
-    saveFrame.saveBtn:SetScript("OnClick", function()
-        local hours = math.max((entry.duration or 60) / 3600, 1 / 3600)
-        local hourlyItems = {}
-        if type(entry.items) == "table" then
-            for id, count in pairs(entry.items) do
-                if tonumber(id) and (tonumber(count) or 0) > 0 then
-                    hourlyItems[tonumber(id)] = tonumber(count) / hours
-                end
+    local hours = math.max((entry.duration or 60) / 3600, 1 / 3600)
+    local hourlyItems, itemTypes = {}, 0
+    if type(entry.items) == "table" then
+        for id, count in pairs(entry.items) do
+            if tonumber(id) and (tonumber(count) or 0) > 0 then
+                hourlyItems[tonumber(id)] = tonumber(count) / hours
+                itemTypes = itemTypes + 1
             end
         end
+    end
+    local rawGph = (entry.rawCopper or 0) / hours
+    saveFrame.yields:SetText(string.format(ns.L["Raw per hour: %s   |   Item types: %d"], ns.Utils.FormatMoneyUI(rawGph), itemTypes))
 
+    saveFrame.saveBtn:SetScript("OnClick", function()
         local cleanName = strtrim(saveFrame.nameBox:GetText() or "")
         local farm = {
             name         = (cleanName ~= "" and cleanName) or (entry.zone or "Custom Farm"),
             zone         = entry.zone or "Unknown",
             category     = saveFrame.selectedCat or "Other",
-            rawGphCopper = math.floor((entry.rawCopper or 0) / hours),
+            rawGphCopper = rawGph,
             items        = hourlyItems,
             route        = strtrim(saveFrame.routeBox:GetText() or ""),
         }
@@ -685,7 +795,7 @@ local function CreateFinderUI()
 
     local f = CreateFrame("Frame", "FarmTrackerFarmFinderFrame", UIParent, "BackdropTemplate")
     tinsert(UISpecialFrames, "FarmTrackerFarmFinderFrame")
-    f:SetSize(600, 430)
+    f:SetSize(652, 457)
     f:SetPoint("CENTER")
     f:SetFrameStrata("DIALOG")
     f:SetToplevel(true)
@@ -805,25 +915,60 @@ local function CreateFinderUI()
     end
 
     local colGph = CreateSortHeader("gph", "Gold / Hr", 92, "RIGHT", false)
-    colGph:SetPoint("TOPRIGHT", -154, -98)
+    colGph:SetPoint("TOPRIGHT", -206, -125)
 
     local colCat = CreateSortHeader("category", "Category", 68, "RIGHT", true)
     colCat:SetPoint("RIGHT", colGph, "LEFT", -6, 0)
 
     local colZone = CreateSortHeader("zone", "Farm / Zone", 260, "LEFT", true)
-    colZone:SetPoint("TOPLEFT", 14, -98)
+    colZone:SetPoint("TOPLEFT", 14, -125)
 
     local div3 = f:CreateTexture(nil, "ARTWORK")
     div3:SetColorTexture(0.25, 0.25, 0.3, 0.8)
     div3:SetSize(572, 1)
-    div3:SetPoint("TOP", 0, -118)
+    div3:SetPoint("TOP", 0, -145)
+
+    local search = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+    search:SetSize(195, 20)
+    search:SetPoint("TOPLEFT", 20, -99)
+    search:SetAutoFocus(false)
+    search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    search:SetScript("OnTextChanged", function(self)
+        searchText = strtrim(self:GetText()):lower()
+        mod:RefreshList()
+    end)
+    local clearSearch = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    clearSearch:SetSize(20, 20)
+    clearSearch:SetPoint("LEFT", search, "RIGHT", 5, 0)
+    clearSearch:SetText("x")
+    clearSearch:SetScript("OnClick", function() search:SetText(""); search:ClearFocus() end)
+    local searchLabel = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    searchLabel:SetPoint("LEFT", clearSearch, "RIGHT", 8, 0)
+    searchLabel:SetText(ns.L["Search Farms"])
+
+    local levels = CreateFrame("Frame", "FarmTrackerFinderLevels", f, "UIDropDownMenuTemplate")
+    levels:SetPoint("TOPRIGHT", -14, -94)
+    UIDropDownMenu_SetWidth(levels, 125)
+    UIDropDownMenu_Initialize(levels, function()
+        for index, bracket in ipairs(LEVEL_FILTERS) do
+            local info = UIDropDownMenu_CreateInfo()
+            info.text, info.arg1, info.checked = bracket.label, index, index == levelFilter
+            info.func = function(_, selected)
+                levelFilter = selected
+                UIDropDownMenu_SetText(levels, LEVEL_FILTERS[selected].label)
+                mod:RefreshList()
+            end
+            UIDropDownMenu_AddButton(info)
+        end
+    end)
+    UIDropDownMenu_SetText(levels, LEVEL_FILTERS[levelFilter].label)
 
     local scrollFrame = CreateFrame("ScrollFrame", "FarmTrackerFinderScroll", f, "UIPanelScrollFrameTemplate")
-    scrollFrame:SetPoint("TOPLEFT", 10, -122)
+    scrollFrame:SetPoint("TOPLEFT", 10, -149)
     scrollFrame:SetPoint("BOTTOMRIGHT", -32, 42)
 
     local scrollChild = CreateFrame("Frame", nil, scrollFrame)
-    scrollChild:SetWidth(552)
+    scrollChild:SetWidth(604)
     scrollChild:SetHeight(1)
     scrollFrame:SetScrollChild(scrollChild)
 
@@ -845,7 +990,7 @@ local function CreateFinderUI()
     refreshBtn:SetSize(114, 22)
     refreshBtn:SetPoint("LEFT", importBtn, "RIGHT", 8, 0)
     refreshBtn:SetText("Refresh Prices")
-    refreshBtn:SetScript("OnClick", function() mod:RefreshList() end)
+    refreshBtn:SetScript("OnClick", function() mod:RefreshPrices() end)
 
     local knownProfsCB = CreateFrame("CheckButton", "FarmTrackerFinderKnownProfsCB", f, "UICheckButtonTemplate")
     knownProfsCB:SetSize(22, 22)
@@ -882,6 +1027,11 @@ function mod:RefreshTheme()
     if saveFrame then ns.Utils.ApplyBackdropTheme(saveFrame, false, false) end
 end
 
+function mod:RefreshPrices()
+    self:RefreshPinnedEstimate()
+    if finderFrame and finderFrame:IsShown() then self:RefreshList() end
+end
+
 function mod:ToggleUI()
 
     if not (ns.db and ns.db.farmTimer) then
@@ -893,25 +1043,37 @@ function mod:ToggleUI()
     if f:IsShown() then
         f:Hide()
     else
+        self:RefreshPinnedEstimate()
         self:RefreshList()
         f:Show()
         f:Raise()
     end
 end
+-- #endregion | Functions
 
+-- #region | Events
 function mod:OnInit()
     local cacheFrame = CreateFrame("Frame")
     cacheFrame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
-    cacheFrame:SetScript("OnEvent", function(_, _, _, success)
-        if not success or not finderFrame or not finderFrame:IsShown() then return end
+    cacheFrame:RegisterEvent("PLAYER_LEVEL_UP")
+    cacheFrame:SetScript("OnEvent", function(_, event, _, success)
+        local shown = finderFrame and finderFrame:IsShown()
+        if event == "PLAYER_LEVEL_UP" then
+            if shown and levelFilter == 2 then mod:RefreshList() end
+            return
+        end
+        if not success or (not shown and not ns.Tracker:GetState().pinnedFarmName) then return end
         if not refreshQueued then
             refreshQueued = true
             C_Timer.After(0.25, function()
                 refreshQueued = false
-                if finderFrame and finderFrame:IsShown() then
-                    mod:RefreshList()
-                end
+                mod:RefreshPrices()
             end)
         end
     end)
 end
+-- #endregion | Events
+
+-- #region | Commands
+ns:RegisterSlashCommand("farms", function() mod:ToggleUI() end, ns.L["Open Farm Finder."], { "farm", "finder" })
+-- #endregion | Commands

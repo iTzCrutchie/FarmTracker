@@ -1,3 +1,4 @@
+-- #region | Locals
 local _, ns = ...
 
 local mod = ns:RegisterModule("History", {})
@@ -5,7 +6,10 @@ local mod = ns:RegisterModule("History", {})
 local MAX_HISTORY = 50
 local histFrame   = nil
 local histRows    = {}
+local byZone = false
+-- #endregion | Locals
 
+-- #region | Functions
 local function EnsureHistoryDB()
     FarmTrackerDB.history = FarmTrackerDB.history or {}
     return FarmTrackerDB.history
@@ -23,12 +27,60 @@ function mod:SaveSession(entry)
     end
 end
 
+local function GroupSessionsByZone(list)
+    local groups, byName = {}, {}
+    for _, entry in ipairs(list) do
+        local zone = entry.zone or ns.L["Unknown"]
+        local group = byName[zone]
+        if not group then
+            group = {
+                zone = zone, sessionCount = 0, duration = 0, rawCopper = 0, vendorCopper = 0,
+                ahCopper = 0, netCopper = 0, runs = 0, sessionXP = 0, items = {},
+            }
+            byName[zone] = group
+            groups[#groups + 1] = group
+        end
+        local duration = tonumber(entry.duration) or 0
+        local net = tonumber(entry.netCopper) or 0
+        local gph = tonumber(entry.gphCopper) or (duration > 0 and net * 3600 / duration or 0)
+        group.sessionCount = group.sessionCount + 1
+        group.duration = group.duration + duration
+        group.netCopper = group.netCopper + net
+        group.bestGph = math.max(group.bestGph or gph, gph)
+        group.rawCopper = group.rawCopper + (tonumber(entry.rawCopper) or 0)
+        group.vendorCopper = group.vendorCopper + (tonumber(entry.vendorCopper) or 0)
+        group.ahCopper = group.ahCopper + (tonumber(entry.ahCopper) or 0)
+        group.runs = group.runs + (tonumber(entry.runs) or 0)
+        group.sessionXP = group.sessionXP + (tonumber(entry.sessionXP) or 0)
+        group.dungeonMode = group.dungeonMode or entry.dungeonMode
+        if type(entry.items) == "table" then
+            for id, count in pairs(entry.items) do
+                local itemID, quantity = tonumber(id), tonumber(count)
+                if itemID and quantity and quantity > 0 then
+                    group.items[itemID] = (group.items[itemID] or 0) + quantity
+                end
+            end
+        end
+    end
+    for _, group in ipairs(groups) do
+        group.gphCopper = group.duration > 0 and group.netCopper * 3600 / group.duration or 0
+    end
+    table.sort(groups, function(a, b) return a.zone:lower() < b.zone:lower() end)
+    return groups
+end
+
 function mod:RefreshList()
     if not histFrame then return end
     local Utils = ns.Utils
     Utils.ApplyBackdropTheme(histFrame, false, false)
 
     local list = EnsureHistoryDB()
+    if byZone then list = GroupSessionsByZone(list) end
+    histFrame.colZone:SetText(byZone and ns.L["Zone"] or ns.L["Date & Zone"])
+    histFrame.colNet:SetText(byZone and ns.L["Best Net/Hr"] or ns.L["Net Profit"])
+    histFrame.colGph:SetText(byZone and ns.L["Avg Net/Hr"] or ns.L["Net / Hr"])
+    histFrame.sessionsBtn:SetEnabled(byZone)
+    histFrame.zonesBtn:SetEnabled(not byZone)
     if #list == 0 then
         histFrame.emptyText:Show()
     else
@@ -69,7 +121,8 @@ function mod:RefreshList()
             saveBtn:SetText("|cff00ff00+|r")
             saveBtn:SetScript("OnEnter", function(self)
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                GameTooltip:SetText("Save this session as a Farm Finder spot", 0.2, 1, 0.2)
+                GameTooltip:SetText(byZone and ns.L["Save all sessions in this zone as an averaged farm"]
+                    or ns.L["Save this session as a Farm Finder spot"], 0.2, 1, 0.2)
                 GameTooltip:Show()
             end)
             saveBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -108,12 +161,20 @@ function mod:RefreshList()
                 local e = self.entryData
                 if not e then return end
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                GameTooltip:AddLine(string.format("|cff00ccff%s|r  |cffaaaaaa(%s)|r", e.zone or "Unknown", e.dateStr or ""), 1, 1, 1)
+                local zone = e.zone or ns.L["Unknown"]
+                if e.dateStr then zone = zone .. "  |cffaaaaaa(" .. e.dateStr .. ")|r" end
+                GameTooltip:AddLine("|cff00ccff" .. zone .. "|r", 1, 1, 1)
+                if e.sessionCount then
+                    GameTooltip:AddDoubleLine(ns.L["Sessions"], tostring(e.sessionCount))
+                    GameTooltip:AddDoubleLine(ns.L["Best Net/Hr"], Utils.FormatMoneyUI(e.bestGph) .. "/hr")
+                end
                 if e.charName and e.charName ~= "" then
                     GameTooltip:AddDoubleLine("Character:", e.charName, 0.7, 0.7, 0.7, 1, 1, 1)
                 end
                 GameTooltip:AddDoubleLine("Duration:", Utils.FormatDuration(e.duration), 0.7, 0.7, 0.7, 1, 1, 1)
-                GameTooltip:AddDoubleLine("GPH Mode:", (e.modeTag or "AH") .. " + Raw", 0.7, 0.7, 0.7, 0.4, 0.85, 1)
+                if not e.sessionCount then
+                    GameTooltip:AddDoubleLine("GPH Mode:", (e.modeTag or "AH") .. " + Raw", 0.7, 0.7, 0.7, 0.4, 0.85, 1)
+                end
                 GameTooltip:AddLine(" ")
                 GameTooltip:AddDoubleLine("Raw Looted Coin:", Utils.FormatMoneyUI(e.rawCopper), 0.7, 0.7, 0.7, 1, 1, 1)
                 GameTooltip:AddDoubleLine("Items (Vendor):", Utils.FormatMoneyUI(e.vendorCopper), 0.7, 0.7, 0.7, 1, 1, 1)
@@ -162,10 +223,13 @@ function mod:RefreshList()
         row.entryData = entry
 
         local datePrefix = entry.dateStr and ("|cffaaaaaa" .. entry.dateStr .. "|r  ") or ""
-        row.zoneTxt:SetText(datePrefix .. (entry.zone or "Unknown"))
+        local zone = entry.zone or "Unknown"
+        if entry.sessionCount then zone = string.format(ns.L["%s (%d sessions)"], zone, entry.sessionCount) end
+        row.zoneTxt:SetText(datePrefix .. zone)
         row.durTxt:SetText("|cffcccccc" .. Utils.FormatDuration(entry.duration) .. "|r")
-        row.netTxt:SetText(Utils.FormatMoneyUI(entry.netCopper))
+        row.netTxt:SetText(Utils.FormatMoneyUI(entry.bestGph or entry.netCopper) .. (byZone and "/hr" or ""))
         row.gphTxt:SetText(Utils.FormatMoneyUI(entry.gphCopper) .. "/hr")
+        row.delBtn:SetShown(not byZone)
 
         row:Show()
     end
@@ -206,6 +270,25 @@ local function CreateHistoryUI()
     closeBtn:SetText("|cffff5555X|r")
     closeBtn:SetScript("OnClick", function() f:Hide() end)
 
+    local zonesBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    zonesBtn:SetSize(66, 19)
+    zonesBtn:SetPoint("RIGHT", closeBtn, "LEFT", -8, 0)
+    zonesBtn:SetText(ns.L["By Zone"])
+    zonesBtn:SetScript("OnClick", function()
+        byZone = true
+        mod:RefreshList()
+    end)
+    f.zonesBtn = zonesBtn
+    local sessionsBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    sessionsBtn:SetSize(66, 19)
+    sessionsBtn:SetPoint("RIGHT", zonesBtn, "LEFT", -4, 0)
+    sessionsBtn:SetText(ns.L["Sessions"])
+    sessionsBtn:SetScript("OnClick", function()
+        byZone = false
+        mod:RefreshList()
+    end)
+    f.sessionsBtn = sessionsBtn
+
     local div1 = f:CreateTexture(nil, "ARTWORK")
     div1:SetColorTexture(0.25, 0.25, 0.3, 0.8)
     div1:SetSize(482, 1)
@@ -215,18 +298,21 @@ local function CreateHistoryUI()
     local colZone = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     colZone:SetPoint("TOPLEFT", 14, -40)
     colZone:SetText("|cffaaaaaaDate & Zone|r")
+    f.colZone = colZone
 
     local colGph = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     colGph:SetPoint("TOPRIGHT", -72, -40)
     colGph:SetWidth(86)
     colGph:SetJustifyH("RIGHT")
     colGph:SetText("|cffaaaaaaNet / Hr|r")
+    f.colGph = colGph
 
     local colNet = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     colNet:SetPoint("RIGHT", colGph, "LEFT", -6, 0)
     colNet:SetWidth(72)
     colNet:SetJustifyH("RIGHT")
     colNet:SetText("|cffaaaaaaNet Profit|r")
+    f.colNet = colNet
 
     local colDur = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     colDur:SetPoint("RIGHT", colNet, "LEFT", -6, 0)
@@ -299,3 +385,8 @@ function mod:ToggleUI()
         f:Raise()
     end
 end
+-- #endregion | Functions
+
+-- #region | Commands
+ns:RegisterSlashCommand("history", function() mod:ToggleUI() end, ns.L["Open Session History."], { "hist", "log" })
+-- #endregion | Commands

@@ -1,3 +1,4 @@
+-- #region | Locals
 local _, ns = ...
 
 local LootWindow = ns:RegisterModule("LootWindow", {})
@@ -16,7 +17,9 @@ local lootFrame       = nil
 local lootRows        = {}
 local lootContextMenu = nil
 local alertFrame      = nil
+-- #endregion | Locals
 
+-- #region | Functions
 local function ShowLootContextMenu(itemID, itemName, anchorFrame)
     local Utils = ns.Utils
     if not lootContextMenu then
@@ -422,3 +425,4 @@ function LootWindow:ShowDropAlert(itemLink, itemName, itemTexture, dropVal, coun
         end
     end)
 end
+-- #endregion | Functions

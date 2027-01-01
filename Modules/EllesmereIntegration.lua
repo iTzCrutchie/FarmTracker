@@ -1,3 +1,4 @@
+-- #region | Locals
 local _, ns = ...
 
 local Utils = ns.Utils
@@ -13,7 +14,9 @@ local DROPDOWN_STYLE = {
     highlightAlpha = 0.12, selectionAlpha = 0.22,
     useAccentText = true,
 }
+-- #endregion | Locals
 
+-- #region | Functions
 local function HideDropdowns()
     if dropdownMenu then dropdownMenu:Hide() end
 end
@@ -715,7 +718,7 @@ local function BuildPage(pageName, parent, yOffset)
         -- 5. LOOT, AH & ALERTS
         G:Section("LOOT, AH & ALERTS")
         G:Dropdown("AH Price Source",
-            function() return Utils.GetLabelForKey(Utils.AH_SOURCES, ns.db.ahPriceSource or "AUTO", "Auto (TSM / Auc)") end,
+            function() return Utils.GetLabelForKey(Utils.AH_SOURCES, ns.db.ahPriceSource or "AUTO", Utils.AH_SOURCES[1].label) end,
             function(btn)
                 ShowDropdownMenu(btn, Utils.AH_SOURCES, ns.db.ahPriceSource or "AUTO", function(sel)
                     ns.db.ahPriceSource = sel.key
@@ -765,6 +768,9 @@ local function BuildPage(pageName, parent, yOffset)
 
         -- 6. AUTOMATION
         G:Section("AUTOMATION")
+        G:Toggle(ns.L["Auto-Switch Dungeon Mode"],
+            function() return ns.db.autoSwitchDungeonMode == true end,
+            function(v) ns.db.autoSwitchDungeonMode = v; Utils.NotifySettingsChanged() end)
         G:Toggle("Auto-Start in Dungeon",
             function() return ns.db.timerAutoStart == true end,
             function(v) ns.db.timerAutoStart = v; Utils.NotifySettingsChanged() end)
@@ -962,7 +968,9 @@ function mod:OpenConfig()
     end
     return false
 end
+-- #endregion | Functions
 
+-- #region | Events
 function mod:OnInit()
     local eui = _G.EllesmereUI
     if not eui then return end
@@ -1006,3 +1014,4 @@ function mod:OnInit()
         end)
     end
 end
+-- #endregion | Events
