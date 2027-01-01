@@ -8,6 +8,8 @@ ns.Colors = {
     green  = "|cff00ff00",
     red    = "|cffff3333",
     yellow = "|cffffff00",
+    cyan   = "|cff00ccff",
+    white  = "|cffffffff",
     reset  = "|r",
 }
 
